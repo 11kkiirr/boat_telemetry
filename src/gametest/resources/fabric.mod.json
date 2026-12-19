@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "boat_telemetry_test",
+  "version": "1.0.0",
+  "name": "Boat Telemetry Client Tests",
+  "environment": "client",
+  "entrypoints": {
+    "fabric-client-gametest": ["dev.boattrainer.client.TrainingClientTest"]
+  }
+}

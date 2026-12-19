@@ -1,0 +1,8 @@
+{
+  "key.category.boat_telemetry.training": "Boat Telemetry",
+  "key.boat_telemetry.dashboard": "Open training dashboard",
+  "key.boat_telemetry.restart": "Abort lap and re-arm start",
+  "key.boat_telemetry.hud": "Toggle training HUD",
+  "key.boat_telemetry.line": "Toggle best racing line",
+  "key.boat_telemetry.mark": "Place start or next sector gate in track draft"
+}

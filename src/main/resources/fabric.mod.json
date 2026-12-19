@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "boat_telemetry",
+  "version": "${version}",
+  "name": "Boat Telemetry",
+  "description": "Ice boat time attack, sector timing, racing lines and local telemetry analysis.",
+  "authors": ["Boat Telemetry contributors"],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": { "client": ["dev.boattrainer.client.BoatTelemetryClient"] },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabric-api": ">=0.170.0"
+  }
+}

@@ -1,0 +1,110 @@
+package dev.boattrainer.client;
+
+import com.mojang.blaze3d.platform.InputConstants;
+import dev.boattrainer.core.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.fabricmc.api.ClientModInitializer;
+import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
+import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
+import net.fabricmc.loader.api.FabricLoader;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.input.MouseButtonEvent;
+import net.minecraft.client.input.MouseButtonInfo;
+
+/** Real renderer and widget smoke test, with telemetry injected only into the test's local library. */
+public final class TrainingClientTest implements FabricClientGameTest {
+    @Override public void runTest(ClientGameTestContext context) {
+        BoatTelemetryClient mod = FabricLoader.getInstance().getEntrypoints("client", ClientModInitializer.class).stream()
+                .filter(e -> e instanceof BoatTelemetryClient).map(e -> (BoatTelemetryClient) e).findFirst().orElseThrow();
+        try (var world = context.worldBuilder().create()) {
+            // Exercise the real boat/controller/tick adapter on ice before the viewer fixtures.
+            world.getServer().runCommand("fill -8 -60 -8 8 -60 80 minecraft:blue_ice");
+            world.getServer().runCommand("tp @p 0 -58 -3 0 0");
+            world.getServer().runCommand("summon minecraft:oak_boat 0 -59 -3 {Tags:[\"boat_training_test\"]}");
+            world.getServer().runCommand("ride @p mount @e[tag=boat_training_test,limit=1]");
+            context.waitFor(client -> client.player != null && client.player.getVehicle()
+                    instanceof net.minecraft.world.entity.vehicle.boat.AbstractBoat);
+            context.runOnClient(client -> {
+                Track sprint = new Track(UUID.randomUUID().toString(), "Ice Sprint Test", mod.world(), mod.dimension(), 1,
+                        gate(0, 0, 0), List.of(gate(0, 8, 0)), gate(0, 16, 0));
+                mod.store.saveTrack(sprint);
+                mod.select(sprint);
+            });
+            context.getInput().lookAt(0, 0);
+            context.getInput().holdKey(options -> options.keyUp);
+            try { context.waitFor(client -> mod.race.completed() == 1, 200); }
+            finally { context.getInput().releaseKey(options -> options.keyUp); }
+            context.runOnClient(client -> {
+                if (mod.race.best() == null || mod.race.best().splits().size() != 2 || mod.laps().size() != 1)
+                    throw new AssertionError("Physical ice boat run did not produce a timed, recorded lap");
+            });
+            context.takeScreenshot("time-attack-hud");
+            world.getServer().runCommand("ride @p dismount");
+            context.runOnClient(client -> {
+                Track track = new Track(UUID.randomUUID().toString(), "Glacier Practice Circuit", mod.world(), mod.dimension(), 1,
+                        gate(0, 0, 0), List.of(gate(30, 40, 90), gate(-20, 80, 180)), null);
+                mod.store.saveTrack(track);
+                mod.select(track);
+                mod.store.record(demoLap(track, 26.4, 1));
+                mod.store.record(demoLap(track, 27.8, 1.03));
+                client.gui.setScreen(new TrainingScreen(mod));
+            });
+            context.waitTicks(5);
+            context.takeScreenshot("training-dashboard");
+            clickTab(context, 2);
+            context.waitTicks(5);
+            context.takeScreenshot("telemetry-analysis");
+            context.runOnClient(client -> {
+                var screen = (TrainingScreen) client.gui.screen();
+                screen.mouseScrolled(100, 100, 0, -8);
+            });
+            context.waitTicks(3);
+            context.takeScreenshot("telemetry-sectors-and-turns");
+            clickTab(context, 1);
+            context.runOnClient(client -> {
+                Button create = client.gui.screen().children().stream()
+                        .filter(w -> w instanceof Button b && b.getMessage().getString().equals("New track"))
+                        .map(w -> (Button) w).findFirst().orElseThrow();
+                create.onPress(new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+                if (mod.draft == null) throw new AssertionError("New track did not open an editor draft");
+                mod.draft.start = gate(0, 0, 0);
+                mod.draft.sectors.add(gate(0, 40, 0));
+            });
+            context.waitTicks(3);
+            context.takeScreenshot("track-editor");
+            context.getInput().resizeWindow(640, 480);
+            context.waitTicks(3);
+            context.takeScreenshot("compact-track-editor");
+            clickTab(context, 3);
+            context.waitTicks(2);
+            context.takeScreenshot("training-settings");
+            context.runOnClient(client -> {
+                mod.draft = null;
+                client.gui.setScreen(null);
+            });
+        }
+    }
+    private static void clickTab(ClientGameTestContext context, int index) {
+        context.runOnClient(client -> {
+            var screen = client.gui.screen();
+            int span = Math.min(940, screen.width - 24), left = (screen.width - span) / 2;
+            screen.mouseClicked(new MouseButtonEvent(left + (index + 0.5) * (span / 5), 51,
+                    new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0)), false);
+        });
+    }
+    private static Gate gate(double x, double z, double yaw) { return new Gate(new Vec(x, -59, z), yaw, 16, 8); }
+    private static Lap demoLap(Track track, double duration, double radiusScale) {
+        List<Sample> samples = new ArrayList<>();
+        for (int i = 0; i <= 528; i++) {
+            double f = i / 528.0, angle = f * Math.PI * 2;
+            double speed = 25 + Math.sin(angle * 3) * 11;
+            samples.add(new Sample(duration * f, new Vec(Math.sin(angle) * 45 * radiusScale, -59,
+                    (1 - Math.cos(angle)) * 40), speed, f * 360, Math.sin(angle * 3) * 20,
+                    i % 130 < 80 ? 30 : 0, i % 130 < 80, false, true, false, i > 300 && i < 305));
+        }
+        return new Lap(UUID.randomUUID().toString(), track.id(), 1, System.currentTimeMillis(), duration,
+                List.of(duration * 0.3, duration * 0.65, duration), samples);
+    }
+}
