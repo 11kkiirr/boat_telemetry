@@ -1,6 +1,8 @@
 # Validation
 
-Validated on December 19, 2026 with Minecraft 26.3, Fabric Loader **0.19.3**, Fabric API **0.170.0+26.3**, JDK 25 and Gradle 9.6.0.
+Release **0.1.1** validated on December 19, 2026 with Minecraft 26.3, Fabric Loader **0.19.3**, Fabric API **0.165.2+26.3**, JDK 25 and Gradle 9.6.0. The initial 0.1.0 release was validated with Fabric API 0.170.0+26.3.
+
+The 0.1.1 compatibility fix lowers both the build dependency and packaged Fabric API minimum to 0.165.2. A clean build, all 32 unit tests, the physical boat run, and the renderer/widget smoke test passed with that version. The loader minimum remains 0.19.3, matching Fabric API's declared requirement.
 
 ## Automated checks
 

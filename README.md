@@ -17,9 +17,9 @@ Requirements:
 | Minecraft | 26.3 |
 | Java | 25 or newer |
 | Fabric Loader | **0.19.3 or newer** |
-| Fabric API | **0.170.0+26.3**, or a newer build for Minecraft 26.3 |
+| Fabric API | **0.165.2+26.3**, or a newer build for Minecraft 26.3 |
 
-Copy `boat-telemetry-0.1.0.jar` and Fabric API into the Minecraft instance's `mods` directory. Use the regular mod jar, not the `-sources.jar`. No server mod is required. Boat movement and blocks are unchanged.
+Copy `boat-telemetry-0.1.1.jar` and Fabric API into the Minecraft instance's `mods` directory. Use the regular mod jar, not the `-sources.jar`. No server mod is required. Boat movement and blocks are unchanged.
 
 The loader requirement has an inclusive lower bound and no pinned latest version. The minimum follows Fabric API's declared requirement; Minecraft compatibility is deliberately restricted to 26.3.
 
@@ -109,7 +109,7 @@ Install JDK 25 and set `JAVA_HOME` to it:
 ./gradlew build
 ```
 
-The installable jar is written to `build/libs/boat-telemetry-0.1.0.jar`. On Windows use `gradlew.bat`. The checked-in wrapper downloads Gradle 9.6.0. Dependencies and toolchain versions are pinned in `gradle.properties` and `build.gradle`.
+The installable jar is written to `build/libs/boat-telemetry-0.1.1.jar`. On Windows use `gradlew.bat`. The checked-in wrapper downloads Gradle 9.6.0. Dependencies and toolchain versions are pinned in `gradle.properties` and `build.gradle`.
 
 ```sh
 ./gradlew test                 # Timing, geometry, telemetry, persistence and export tests
