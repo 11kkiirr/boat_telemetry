@@ -31,7 +31,13 @@ public final class TrainingClientTest implements FabricClientGameTest {
                         gate(0, 0, 0), List.of(gate(0, 8, 0)), gate(0, 16, 0));
                 mod.store.saveTrack(sprint);
                 mod.select(sprint);
+                if (mod.race.startedAttempt()) throw new AssertionError("Race HUD was activated before crossing start");
             });
+            context.waitTicks(3);
+            context.runOnClient(client -> {
+                if (mod.guides.submittedGates() != 0) throw new AssertionError("Course gates leaked into gameplay");
+            });
+            context.takeScreenshot("armed-no-race-hud");
             context.getInput().lookAt(0, 0);
             context.getInput().holdKey(options -> options.keyUp);
             try { context.waitFor(client -> mod.race.completed() == 1, 200); }
@@ -40,22 +46,60 @@ public final class TrainingClientTest implements FabricClientGameTest {
                 if (mod.race.best() == null || mod.race.best().splits().size() != 2 || mod.laps().size() != 1)
                     throw new AssertionError("Physical ice boat run did not produce a timed, recorded lap");
             });
+            context.waitFor(client -> mod.checkpointFlash() == null, 80);
             context.takeScreenshot("time-attack-hud");
             world.getServer().runCommand("ride @p dismount");
             context.runOnClient(client -> {
+                mod.draft = new TrackDraft(mod.world(), mod.dimension());
+                mod.draft.start = gate(0, 35, 0);
+                mod.draft.sectors.add(gate(0, 55, 0));
+            });
+            context.waitTicks(4);
+            context.runOnClient(client -> {
+                if (mod.guides.submittedGates() != 2) throw new AssertionError("Editor did not submit both gate gizmos");
+            });
+            context.takeScreenshot("editor-gizmos");
+            context.runOnClient(client -> {
+                mod.draft = null;
                 Track track = new Track(UUID.randomUUID().toString(), "Glacier Practice Circuit", mod.world(), mod.dimension(), 1,
                         gate(0, 0, 0), List.of(gate(30, 40, 90), gate(-20, 80, 180)), null);
                 mod.store.saveTrack(track);
                 mod.select(track);
                 mod.store.record(demoLap(track, 26.4, 1));
                 mod.store.record(demoLap(track, 27.8, 1.03));
-                client.gui.setScreen(new TrainingScreen(mod));
             });
+            context.waitTicks(4);
+            context.runOnClient(client -> {
+                if (mod.guides.submittedGates() != 0 || mod.guides.submittedStrips() == 0)
+                    throw new AssertionError("Racing ribbon must be visible without editor gates");
+            });
+            world.getServer().runCommand("gamemode creative @p");
+            world.getServer().runCommand("tp @p 42 -54 32 0 38");
+            context.waitTicks(4);
+            context.takeScreenshot("racing-ribbon");
+            context.runOnClient(client -> client.gui.setScreen(new TrainingScreen(mod)));
             context.waitTicks(5);
             context.takeScreenshot("training-dashboard");
             clickTab(context, 2);
-            context.waitTicks(5);
+            context.waitTicks(20);
             context.takeScreenshot("telemetry-analysis");
+            int built = Charts.rasterBuilds();
+            pressButton(context, "Play replay");
+            context.waitTicks(20);
+            context.runOnClient(client -> {
+                if (Charts.rasterBuilds() != built) throw new AssertionError("Replay rebuilt static chart geometry");
+            });
+            pressButton(context, "Pause replay");
+            pressButton(context, "Expand charts");
+            context.waitTicks(20);
+            context.takeScreenshot("expanded-telemetry-charts");
+            context.runOnClient(client -> client.gui.screen().mouseScrolled(100, 80, 0, 3));
+            context.waitTicks(10);
+            context.takeScreenshot("zoomed-telemetry-map");
+            pressButton(context, "Speed");
+            context.waitTicks(10);
+            context.takeScreenshot("expanded-speed-graph");
+            context.runOnClient(client -> client.gui.screen().onClose());
             context.runOnClient(client -> {
                 var screen = (TrainingScreen) client.gui.screen();
                 screen.mouseScrolled(100, 100, 0, -8);
@@ -83,8 +127,17 @@ public final class TrainingClientTest implements FabricClientGameTest {
             context.runOnClient(client -> {
                 mod.draft = null;
                 client.gui.setScreen(null);
+                if (ChartTexture.FAILURES.get() != 0) throw new AssertionError("A chart raster failed to upload");
             });
         }
+    }
+    private static void pressButton(ClientGameTestContext context, String label) {
+        context.runOnClient(client -> {
+            Button button = client.gui.screen().children().stream()
+                    .filter(w -> w instanceof Button b && b.getMessage().getString().equals(label))
+                    .map(w -> (Button) w).findFirst().orElseThrow();
+            button.onPress(new MouseButtonInfo(InputConstants.MOUSE_BUTTON_LEFT, 0));
+        });
     }
     private static void clickTab(ClientGameTestContext context, int index) {
         context.runOnClient(client -> {

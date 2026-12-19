@@ -9,7 +9,10 @@ import java.util.function.Consumer;
 /** Pure timing state machine. Frames carry a monotonic, pause-adjusted time in seconds. */
 public final class RaceEngine {
     public enum State { IDLE, ARMED, RUNNING }
-    public record Notice(String text, Double delta, boolean record) { }
+    public enum NoticeKind { MESSAGE, SECTOR, LAP }
+    public record Notice(String text, Double delta, boolean record, NoticeKind kind) {
+        public Notice(String text, Double delta, boolean record) { this(text, delta, record, NoticeKind.MESSAGE); }
+    }
     private record Crossing(int gate, double fraction) { }
     private State state = State.IDLE;
     private Track track;
@@ -19,6 +22,9 @@ public final class RaceEngine {
     private final List<Double> splits = new ArrayList<>();
     private final List<Sample> samples = new ArrayList<>();
     private Lap best, last;
+    private Lap lapReference;
+    private boolean startedAttempt;
+    private Double finishDelta;
     private double[] bestSectors = new double[0];
     private int completed;
     private final ReferenceMatcher matcher = new ReferenceMatcher();
@@ -41,6 +47,9 @@ public final class RaceEngine {
         resetRun();
     }
     private void resetRun() {
+        startedAttempt = false;
+        finishDelta = null;
+        lapReference = null;
         previous = null;
         elapsed = 0;
         nextSector = 0;
@@ -93,9 +102,10 @@ public final class RaceEngine {
                 double split = time - started;
                 splits.add(split);
                 double sectorTime = split - (nextSector == 0 ? 0 : splits.get(nextSector - 1));
-                double reference = bestSectors[nextSector];
+                double reference = lapReference == null ? Double.NaN : lapReference.sectorTime(nextSector);
                 onNotice.accept(new Notice("Sector " + (nextSector + 1),
-                        Double.isFinite(reference) ? sectorTime - reference : null, sectorTime < reference));
+                        Double.isFinite(reference) ? sectorTime - reference : null,
+                        Double.isFinite(reference) && sectorTime < reference, NoticeKind.SECTOR));
                 nextSector++;
                 matcher.reset();
             } else if (crossing.gate() >= 0) {
@@ -108,13 +118,14 @@ public final class RaceEngine {
                 invalidate("Lap invalidated: 30 minute recording limit");
             } else {
                 addSample(frame.at(elapsed));
-                match = matcher.match(best, frame.position(), nextSector, elapsed);
+                match = matcher.match(lapReference, frame.position(), nextSector, elapsed);
             }
         }
         previous = frame;
     }
 
     private void invalidate(String message) {
+        startedAttempt = false;
         state = State.ARMED;
         samples.clear();
         splits.clear();
@@ -128,6 +139,9 @@ public final class RaceEngine {
         if (Double.isFinite(fraction)) crossings.add(new Crossing(index, fraction));
     }
     private void begin(double time, Sample hit) {
+        startedAttempt = true;
+        finishDelta = null;
+        lapReference = best;
         state = State.RUNNING;
         started = time;
         elapsed = 0;
@@ -147,25 +161,30 @@ public final class RaceEngine {
         addSample(hit.at(duration));
         Lap lap = new Lap(UUID.randomUUID().toString(), track.id(), track.revision(), System.currentTimeMillis(),
                 duration, splits, samples);
-        Double delta = best == null ? null : duration - best.duration();
+        Double delta = lapReference == null ? null : duration - lapReference.duration();
+        finishDelta = delta;
         boolean record = best == null || duration < best.duration();
         int finalSector = track.sectorCount() - 1;
         double finalTime = lap.sectorTime(finalSector);
+        double referenceSector = lapReference == null ? Double.NaN : lapReference.sectorTime(finalSector);
         onNotice.accept(new Notice("Sector " + (finalSector + 1),
-                Double.isFinite(bestSectors[finalSector]) ? finalTime - bestSectors[finalSector] : null,
-                finalTime < bestSectors[finalSector]));
+                Double.isFinite(referenceSector) ? finalTime - referenceSector : null,
+                Double.isFinite(referenceSector) && finalTime < referenceSector, NoticeKind.SECTOR));
         for (int i = 0; i < bestSectors.length; i++) bestSectors[i] = Math.min(bestSectors[i], lap.sectorTime(i));
         if (record) best = lap;
         last = lap;
         completed++;
         onLap.accept(lap);
-        onNotice.accept(new Notice(record ? "Session best: " + Formats.time(duration) : "Lap: " + Formats.time(duration), delta, record));
+        onNotice.accept(new Notice(record ? "Session best: " + Formats.time(duration) : "Lap: " + Formats.time(duration), delta, record, NoticeKind.LAP));
         state = State.ARMED;
         elapsed = duration;
         match = null;
     }
 
     public State state() { return state; }
+    public boolean startedAttempt() { return startedAttempt; }
+    public Double finishDelta() { return finishDelta; }
+    public double referenceSector(int index) { return best == null ? Double.NaN : best.sectorTime(index); }
     public Track track() { return track; }
     public Lap best() { return best; }
     public Lap last() { return last; }

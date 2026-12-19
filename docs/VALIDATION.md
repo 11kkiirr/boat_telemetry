@@ -1,14 +1,16 @@
 # Validation
 
-Release **0.1.1** validated on December 19, 2026 with Minecraft 26.3, Fabric Loader **0.19.3**, Fabric API **0.165.2+26.3**, JDK 25 and Gradle 9.6.0. The initial 0.1.0 release was validated with Fabric API 0.170.0+26.3.
+Release **0.2.0** validated on December 19, 2026 with Minecraft 26.3, Fabric Loader **0.19.3**, Fabric API **0.165.2+26.3**, JDK 25 and Gradle 9.6.0. The initial 0.1.0 release was validated with Fabric API 0.170.0+26.3.
 
-The 0.1.1 compatibility fix lowers both the build dependency and packaged Fabric API minimum to 0.165.2. A clean build, all 32 unit tests, the physical boat run, and the renderer/widget smoke test passed with that version. The loader minimum remains 0.19.3, matching Fabric API's declared requirement.
+The compatibility baseline introduced in 0.1.1 is preserved: both the build dependency and packaged Fabric API minimum remain 0.165.2. The loader minimum remains 0.19.3, matching Fabric API's declared requirement.
 
 ## Automated checks
 
-- **32 JUnit tests passed:** finite directional gate geometry, high-speed and multiple-gate crossings, split interpolation, circuit continuity, invalidation, session records, composite optimal time, spatial delta and opposite hairpin lanes, replay interpolation, turn statistics, collision events, persistence, revisions, CSV export, damaged file handling, and best-lap retention beyond 100 recent recordings.
+- **38 JUnit tests passed:** finite directional gate geometry, high-speed and multiple-gate crossings, split interpolation, circuit continuity, invalidation, session records, composite optimal time, spatial delta and opposite hairpin lanes, replay interpolation, turn statistics, collision events, persistence, revisions, CSV export, damaged file handling, best-lap retention beyond 100 recent recordings, HUD activation/reset, whole-lap sector references, and joined curvature-colored ribbon geometry.
 - **Fabric client game test passed:** created an isolated single-player world, built a blue-ice straight, spawned and mounted a boat, drove it using simulated forward input, and asserted that crossing a start, sector and finish produced a completed, recorded lap.
-- **Renderer/widget smoke test passed:** opened training, analysis, editor and settings screens; rendered a compact 640×480 window; saved screenshots; verified that the editor creates a draft.
+- **Renderer/widget smoke test passed:** opened training, analysis, editor, settings, and expanded map/speed screens; zoomed the map; rendered a compact 640×480 window; saved screenshots; verified that the editor creates a draft.
+- **World rendering checks passed:** editor drafts submitted gate gizmos, gameplay submitted none, and the cached racing ribbon submitted visible strips. Screenshots were visually inspected for native gate frames, the ribbon, smooth charts and the centered HUD.
+- **Chart cache check passed:** playing a replay for 20 client ticks did not increase the raster build counter. No asynchronous raster/upload errors occurred. Static surfaces are cached and cursor overlays remain independent; this is a cache regression check, not a claim about absolute FPS on every GPU.
 - **Release build passed:** the regular jar contains the client entrypoint and English resources, without the test mod or JUnit classes.
 
 Commands:

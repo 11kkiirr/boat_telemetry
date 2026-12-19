@@ -8,7 +8,6 @@ public final class Settings {
     public boolean gateMarkers = true;
     public boolean sounds = true;
     public boolean kmh = true;
-    public boolean hudRight = true;
     public double gateWidth = 16;
     public double gateHeight = 8;
 

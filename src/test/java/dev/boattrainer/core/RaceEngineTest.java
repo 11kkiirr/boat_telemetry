@@ -156,4 +156,40 @@ class RaceEngineTest {
         assertEquals(1.55, race.best().duration(), 1e-9);
         assertEquals(1.25, race.optimal(), 1e-9);
     }
+    @Test void sectorsCompareWithBestLapRatherThanIndependentSectorRecord() {
+        race.newSession(sprint());
+        race.frame(frame(0, 0, -1)); race.frame(frame(0.5, 0, 0));
+        race.frame(frame(1.5, 0, 5)); race.frame(frame(2.5, 0, 10));
+        Lap bestLap = race.best();
+        race.abort("Retry");
+        race.frame(frame(10, 0, -1)); race.frame(frame(10.5, 0, 0));
+        race.frame(frame(11, 0, 5)); race.frame(frame(12.5, 0, 9)); race.frame(frame(13, 0, 10));
+        assertSame(bestLap, race.best());
+        assertEquals(0.5, race.bestSector(0), 1e-9);
+        assertEquals(1, race.referenceSector(0), 1e-9);
+        race.abort("Retry");
+        race.frame(frame(20, 0, -1)); race.frame(frame(20.5, 0, 0)); race.frame(frame(21.25, 0, 5));
+        assertEquals(RaceEngine.NoticeKind.SECTOR, notices.getLast().kind());
+        assertEquals(-0.25, notices.getLast().delta(), 1e-9);
+        assertTrue(notices.getLast().record());
+    }
+    @Test void presentationRemainsHiddenUntilStartAndHidesOnAbort() {
+        race.newSession(sprint());
+        assertFalse(race.startedAttempt());
+        race.frame(frame(0, 0, -1));
+        assertFalse(race.startedAttempt());
+        race.frame(frame(0.5, 0, 0));
+        assertTrue(race.startedAttempt());
+        race.frame(frame(1.5, 0, 5)); race.frame(frame(2.5, 0, 10));
+        assertTrue(race.startedAttempt());
+        assertNull(race.finishDelta());
+        race.abort("Retry");
+        assertFalse(race.startedAttempt());
+    }
+    @Test void firstLapHasNoSectorImprovementAgainstMissingReference() {
+        race.newSession(sprint()); sprintRun(0, 1);
+        var sectors = notices.stream().filter(n -> n.kind() == RaceEngine.NoticeKind.SECTOR).toList();
+        assertEquals(2, sectors.size());
+        assertTrue(sectors.stream().allMatch(n -> n.delta() == null && !n.record()));
+    }
 }

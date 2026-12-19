@@ -2,8 +2,6 @@ package dev.boattrainer.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.boattrainer.core.*;
-import java.util.ArrayDeque;
-import java.util.Deque;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -28,7 +26,9 @@ import org.slf4j.LoggerFactory;
 public final class BoatTelemetryClient implements ClientModInitializer {
     public static final Logger LOGGER = LoggerFactory.getLogger("Boat Telemetry");
     public record TimedNotice(RaceEngine.Notice notice, long until) { }
-    public final Deque<TimedNotice> notices = new ArrayDeque<>();
+    private TimedNotice checkpointFlash;
+    private boolean improvementSound;
+    public final WorldGuides guides = new WorldGuides();
     public TelemetryStore store;
     public RaceEngine race;
     public Track selected;
@@ -40,7 +40,6 @@ public final class BoatTelemetryClient implements ClientModInitializer {
     private long lastNanos;
     private double clock;
     private double lastYaw;
-    private int tick;
     private KeyMapping dashboard, restart, hud, line, mark;
 
     @Override public void onInitializeClient() {
@@ -59,7 +58,7 @@ public final class BoatTelemetryClient implements ClientModInitializer {
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath("boat_telemetry", "training"), new TrainingHud(this));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> { store.saveSettings(); store.close(); });
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> { store.saveSettings(); store.close(); ChartTexture.shutdown(); });
         LOGGER.info("Boat Telemetry initialized; local data: {}", store.root());
     }
     private KeyMapping key(String name, int code, KeyMapping.Category category) {
@@ -70,7 +69,7 @@ public final class BoatTelemetryClient implements ClientModInitializer {
         double dt = lastNanos == 0 ? 0.05 : (now - lastNanos) / 1e9;
         lastNanos = now;
         while (dashboard.consumeClick()) if (client.gui.screen() == null) client.gui.setScreen(new TrainingScreen(this));
-        while (restart.consumeClick()) race.abort("Lap aborted; cross the start gate to retry");
+        while (restart.consumeClick()) { race.abort("Lap aborted; cross the start gate to retry"); checkpointFlash = null; }
         while (hud.consumeClick()) { settings().hud = !settings().hud; store.saveSettings(); }
         while (line.consumeClick()) { settings().racingLine = !settings().racingLine; store.saveSettings(); }
         while (mark.consumeClick()) markDraft();
@@ -111,15 +110,21 @@ public final class BoatTelemetryClient implements ClientModInitializer {
             boatId = null;
             speed = 0;
         }
-        if (++tick % 5 == 0) WorldGuides.draw(this);
-        notices.removeIf(n -> n.until() < System.nanoTime());
+        guides.draw(this);
+        if (improvementSound && settings().sounds) client.getSoundManager().play(
+                SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_CHIME.value(), 1.2f, 0.4f));
+        improvementSound = false;
     }
     private static double wrap(double degrees) { return ((degrees + 180) % 360 + 360) % 360 - 180; }
     private void notice(RaceEngine.Notice notice) {
-        notices.addLast(new TimedNotice(notice, System.nanoTime() + 5_000_000_000L));
-        while (notices.size() > 3) notices.removeFirst();
-        if (settings().sounds) Minecraft.getInstance().getSoundManager().play(
-                SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_HAT, notice.record() ? 1.4f : 0.8f));
+        if (notice.kind() == RaceEngine.NoticeKind.MESSAGE) {
+            status = notice.text(); checkpointFlash = null; improvementSound = false; return;
+        }
+        checkpointFlash = new TimedNotice(notice, System.nanoTime() + 1_000_000_000L);
+        improvementSound = notice.delta() != null && notice.delta() < 0;
+    }
+    public TimedNotice checkpointFlash() {
+        return checkpointFlash != null && checkpointFlash.until() > System.nanoTime() ? checkpointFlash : null;
     }
     public void message(String message) {
         status = message;
@@ -143,7 +148,8 @@ public final class BoatTelemetryClient implements ClientModInitializer {
     public void select(Track track) {
         selected = track;
         race.newSession(track != null && matches(track) ? track : null);
-        notices.clear();
+        checkpointFlash = null;
+        improvementSound = false;
         status = track == null ? "No track selected" : matches(track) ? "Cross the start gate in the marked direction" : "This track belongs to another world or dimension";
     }
     public List<Lap> laps() { return store.laps(selected); }

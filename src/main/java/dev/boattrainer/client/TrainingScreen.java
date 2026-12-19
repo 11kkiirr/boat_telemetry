@@ -24,9 +24,13 @@ public final class TrainingScreen extends Screen {
     private boolean playing;
     private long playNanos;
     private Charts.MapView map;
+    private Charts.MapView previewMap;
+    private Track previewTrack;
+    private Charts.SpeedView speedView;
     private Lap viewed, reference, cachedGuide;
     private String average = "--", maximum = "--", corner = "--", distance = "--";
-    private double graphMaximum;
+    private Lap metricsLap;
+    private boolean metricsKmh;
     private EditBox name;
     private int cornerIndex;
     private List<LapAnalysis.Corner> corners = List.of();
@@ -50,11 +54,12 @@ public final class TrainingScreen extends Screen {
     private Button button(String label, int x, int offset, int w, Runnable action) {
         return addRenderableWidget(new TrainingButton(label, x, y(offset), w, action));
     }
-    private void changeTab(int next) { tab = next; scroll = 0; playing = false; map = null; rebuild(); }
+    private void changeTab(int next) { closeCharts(); tab = next; scroll = 0; playing = false; rebuild(); }
     private void chooseTrack(int direction) {
         var tracks = mod.store.tracks();
         if (tracks.isEmpty()) return;
         int index = mod.selected == null ? -1 : tracks.indexOf(mod.selected);
+        closeCharts();
         mod.select(tracks.get(Math.floorMod(index + direction, tracks.size())));
         lapIndex = 0;
         viewed = reference = null;
@@ -92,6 +97,7 @@ public final class TrainingScreen extends Screen {
             });
             return;
         }
+        updatePreview();
         name = addRenderableWidget(new EditBox(font, left, y(25), span, 20, Component.literal("Track name")));
         name.setMaxLength(48);
         name.setValue(draft.name);
@@ -150,11 +156,14 @@ public final class TrainingScreen extends Screen {
     }
     private void analysisWidgets() {
         selectionWidgets();
-        int w = (span - 12) / 3;
-        button("< Older lap", left, 26, w, () -> { lapIndex++; refreshAnalysis(); });
-        button("Newer lap >", left + w + 6, 26, w, () -> { lapIndex--; refreshAnalysis(); });
+        int w = (span - 18) / 4;
+        button("< Older", left, 26, w, () -> { lapIndex++; refreshAnalysis(); });
+        button("Newer >", left + w + 6, 26, w, () -> { lapIndex--; refreshAnalysis(); });
         button("Export CSV", left + (w + 6) * 2, 26, w, () -> {
             if (viewed != null) mod.message("CSV export queued: " + mod.store.exportCsv(viewed));
+        });
+        button("Expand charts", left + (w + 6) * 3, 26, w, () -> {
+            if (viewed != null) minecraft.gui.setScreen(new TelemetryChartsScreen(this, mod.selected, viewed, reference, mod.settings()));
         });
         int details = analysisDetails();
         button(playing ? "Pause replay" : "Play replay", left, details + 132, (span - 6) / 2, () -> { playing = !playing; playNanos = System.nanoTime(); rebuild(); });
@@ -166,16 +175,23 @@ public final class TrainingScreen extends Screen {
     private void refreshAnalysis() {
         List<Lap> laps = mod.laps();
         lapIndex = Math.clamp(lapIndex, 0, Math.max(0, laps.size() - 1));
-        viewed = laps.isEmpty() ? null : laps.get(lapIndex);
-        reference = mod.archivedBest();
-        map = new Charts.MapView(mod.selected, viewed, reference);
-        if (viewed != null) {
+        Lap next = laps.isEmpty() ? null : laps.get(lapIndex), nextReference = mod.archivedBest();
+        if (map == null || viewed != next || reference != nextReference) {
+            if (map != null) map.close();
+            if (speedView != null) speedView.close();
+            map = new Charts.MapView(mod.selected, next, nextReference);
+            speedView = new Charts.SpeedView(next, nextReference);
+        }
+        viewed = next;
+        reference = nextReference;
+        if (viewed != null && (metricsLap != viewed || metricsKmh != mod.settings().kmh)) {
             average = speed(viewed.averageSpeed()); maximum = speed(viewed.maxSpeed());
             corner = speed(viewed.cornerSpeed()); distance = Formats.number(viewed.distance()) + " m";
-            graphMaximum = Math.max(viewed.maxSpeed(), reference == null ? 0 : reference.maxSpeed()) * 1.08;
             corners = LapAnalysis.corners(viewed);
             cornerIndex = Math.clamp(cornerIndex, 0, Math.max(0, corners.size() - 1));
             consistency = Formats.number(LapAnalysis.consistency(laps)) + " s";
+            metricsLap = viewed;
+            metricsKmh = mod.settings().kmh;
         }
     }
     private void selectCorner(int direction) {
@@ -190,10 +206,9 @@ public final class TrainingScreen extends Screen {
         toggle("Training HUD", 0, s.hud, () -> s.hud = !s.hud);
         toggle("Best racing line", 29, s.racingLine, () -> s.racingLine = !s.racingLine);
         toggle("Session ghost marker", 58, s.ghost, () -> s.ghost = !s.ghost);
-        toggle("Gate markers", 87, s.gateMarkers, () -> s.gateMarkers = !s.gateMarkers);
-        toggle("Sector sounds", 116, s.sounds, () -> s.sounds = !s.sounds);
+        toggle("Editor gate gizmos", 87, s.gateMarkers, () -> s.gateMarkers = !s.gateMarkers);
+        toggle("Improvement chime", 116, s.sounds, () -> s.sounds = !s.sounds);
         button("Speed: " + s.unit(), left, 145, span, () -> { s.kmh = !s.kmh; mod.store.saveSettings(); rebuild(); });
-        button("HUD position: " + (s.hudRight ? "right" : "left"), left, 174, span, () -> { s.hudRight = !s.hudRight; mod.store.saveSettings(); rebuild(); });
     }
     private void toggle(String label, int offset, boolean value, Runnable action) {
         button(label + ": " + (value ? "ON" : "OFF"), left, offset, span, () -> { action.run(); mod.store.saveSettings(); rebuild(); });
@@ -255,15 +270,18 @@ public final class TrainingScreen extends Screen {
         valueLine(g, "SPEED", speed(mod.speed), 114, half, TEXT);
         valueLine(g, "LAPS", "" + race.completed(), 128, half, TEXT);
         Lap guide = mod.guideLap();
-        if (map == null || cachedGuide != guide) { map = new Charts.MapView(mod.selected, null, guide); cachedGuide = guide; }
+        if (map == null || cachedGuide != guide) {
+            if (map != null) map.close();
+            map = new Charts.MapView(mod.selected, null, guide); cachedGuide = guide;
+        }
         Vec current = minecraft.player == null ? null : new Vec(minecraft.player.getX(), minecraft.player.getY(), minecraft.player.getZ());
         map.draw(g, left + half + 12, y(58), half, trainingMapHeight(), 0, current);
         int sectors = Math.max(160, trainingMapHeight() + 78);
-        text(g, "SECTOR BESTS / SESSION", sectors, ACCENT);
+        text(g, "SECTORS / SESSION BEST LAP", sectors, ACCENT);
         if (race.track() == null) { text(g, "Select a track in this world to arm timing.", sectors + 19, MUTED); return; }
         for (int i = 0; i < race.track().sectorCount(); i++) {
             String latest = race.last() == null ? "--:--.---" : Formats.time(race.last().sectorTime(i));
-            text(g, "S" + (i + 1) + "    Best " + Formats.time(race.bestSector(i)) + "    Last " + latest, sectors + 19 + i * 15, TEXT);
+            text(g, "S" + (i + 1) + "    Reference " + Formats.time(race.referenceSector(i)) + "    Last " + latest, sectors + 19 + i * 15, TEXT);
         }
     }
     private int trainingMapHeight() { return Math.clamp(height - top - 34 - 58, 80, 160); }
@@ -290,8 +308,21 @@ public final class TrainingScreen extends Screen {
         text(g, "Start: " + (draft.start == null ? "not placed" : coordinates(draft.start)) + "  /  Sector gates: " + draft.sectors.size(), 209, TEXT);
         text(g, "Finish: " + (draft.sprint ? draft.finish == null ? "not placed" : coordinates(draft.finish) : "shared with start"), 225, TEXT);
         paragraph(g, "Face the driving direction before placing a gate. Width and height apply to newly placed or replaced gates. Close this screen to move; your draft stays open. K places start / next sector.", 249, MUTED);
-        try { new Charts.MapView(draft.build(), null, null).draw(g, left, y(330), span, 150, 0, null); }
-        catch (IllegalArgumentException e) { text(g, "Preview appears once the course has valid start and finish gates.", 337, MUTED); }
+        if (previewMap != null) previewMap.draw(g, left, y(330), span, 150, 0, null);
+        else text(g, "Preview appears once the course has valid start and finish gates.", 337, MUTED);
+    }
+    private void updatePreview() {
+        try {
+            Track track = mod.draft.build();
+            if (previewMap == null || !track.equals(previewTrack)) {
+                if (previewMap != null) previewMap.close();
+                previewTrack = track;
+                previewMap = new Charts.MapView(track, null, null);
+            }
+        } catch (IllegalArgumentException e) {
+            if (previewMap != null) previewMap.close();
+            previewMap = null; previewTrack = null;
+        }
     }
     private static String coordinates(Gate gate) {
         return Math.round(gate.center().x()) + ", " + Math.round(gate.center().y()) + ", " + Math.round(gate.center().z());
@@ -309,7 +340,7 @@ public final class TrainingScreen extends Screen {
         row(g, "DISTANCE / COLLISIONS", distance + " / " + viewed.collisionEvents(), left + half + 12, details + 31, half, TEXT);
         map.draw(g, left, y(70), half, mapHeight, playhead, null);
         g.text(font, "SPEED / LAP %", left + half + 12, y(70), ACCENT);
-        Charts.speedGraph(g, viewed, reference, mod.settings(), left + half + 12, y(86), half, mapHeight - 16, playhead, graphMaximum);
+        speedView.draw(g, mod.settings(), left + half + 12, y(86), half, mapHeight - 16, playhead);
         if (mx >= left + half + 12 && mx < left + span && my >= y(86) && my < y(70 + mapHeight) && my >= top && my < height - 34) {
             double fraction = Math.clamp((mx - left - half - 12) / (double) Math.max(1, half - 1), 0, 1);
             if (!playing) playhead = fraction;
@@ -337,6 +368,7 @@ public final class TrainingScreen extends Screen {
         paragraph(g, "Corner speed is time weighted while absolute heading rate is at least 15 degrees/s. Replay and speed overlays use each lap's normalized time, not matched position. Hover over the graph to inspect telemetry.", footer + 42, MUTED);
     }
     private void drawSettings(GuiGraphicsExtractor g) {
+        text(g, "HUD: centered above the hotbar", 179, MUTED);
         paragraph(g, "All timing and recordings stay on this computer. Telemetry is sampled at client tick rate, normally 20 Hz. Full valid laps are recorded automatically; aborted laps are discarded.", 216, MUTED);
         text(g, "Storage: boat-telemetry/", 297, ACCENT);
         paragraph(g, "The latest 100 recordings and each layout's archived best are available in the viewer. Older JSON files stay on disk. CSV exports use meters, seconds and explicit speed units. Rebind keys in Minecraft Controls.", 318, MUTED);
@@ -347,7 +379,7 @@ public final class TrainingScreen extends Screen {
         text(g, "02 / TRAIN", 129, ACCENT);
         paragraph(g, "Approach the start from behind its arrow. Cross every sector in order, then finish. Circuits start the next lap immediately. R aborts and re-arms timing without teleporting. New session clears timing records for this session only.", 150, TEXT);
         text(g, "03 / READ YOUR PACE", 244, ACCENT);
-        paragraph(g, "Negative green delta means faster. Live delta matches your position to the session best inside the current sector. It disappears if you are too far from the reference line. Sector alerts compare with the best sectors from completed laps. Optimal is their sum.", 265, TEXT);
+        paragraph(g, "Negative green delta means faster. The HUD appears after crossing the start. Sector flashes compare with that sector on the session best complete lap. A quicker sector plays a chime. Optimal remains a separate analysis of the best individual sectors.", 265, TEXT);
         text(g, "04 / ANALYZE", 371, ACCENT);
         paragraph(g, "Analysis shows local recordings for the selected track revision. Inspect speed, corner speed, drift, steering, collisions and the racing line. Hover the graph to move the replay cursor. Export CSV for external analysis. The cyan reference is the archived best lap.", 392, TEXT);
         text(g, "DEFAULT KEYS", 498, ACCENT);
@@ -392,5 +424,11 @@ public final class TrainingScreen extends Screen {
         }
     }
     @Override public boolean isPauseScreen() { return true; }
+    private void closeCharts() {
+        if (map != null) { map.close(); map = null; }
+        if (speedView != null) { speedView.close(); speedView = null; }
+        if (previewMap != null) { previewMap.close(); previewMap = null; }
+    }
+    @Override public void removed() { closeCharts(); super.removed(); }
     @Override public void onClose() { minecraft.gui.setScreen(null); }
 }
