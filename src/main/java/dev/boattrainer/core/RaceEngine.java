@@ -26,8 +26,7 @@ public final class RaceEngine {
     private Lap lapReference;
     private boolean startedAttempt;
     private Double finishDelta;
-    private double[] bestSectors = new double[0];
-    private int completed;
+    private int lapCount;
     private final ReferenceMatcher matcher = new ReferenceMatcher();
     private ReferenceMatcher.Match match;
     private final Consumer<Lap> onLap;
@@ -38,12 +37,18 @@ public final class RaceEngine {
         this.onNotice = onNotice;
     }
 
-    public void newSession(Track selected) {
+    /** Restore the selected layout's durable record and history. The reference is frozen at each start. */
+    public void selectTrack(Track selected, Lap record, Lap latest, int recordedLaps) {
+        if (recordedLaps < 0 || selected == null && (record != null || latest != null || recordedLaps != 0))
+            throw new IllegalArgumentException("Invalid record history");
+        for (Lap lap : new Lap[] {record, latest}) if (lap != null && (selected == null
+                || !lap.trackId().equals(selected.id()) || lap.revision() != selected.revision()
+                || lap.splits().size() != selected.sectorCount()))
+            throw new IllegalArgumentException("Record does not match track revision");
         track = selected;
-        best = last = null;
-        completed = 0;
-        bestSectors = selected == null ? new double[0] : new double[selected.sectorCount()];
-        java.util.Arrays.fill(bestSectors, Double.POSITIVE_INFINITY);
+        best = record;
+        last = latest;
+        lapCount = recordedLaps;
         state = selected == null ? State.IDLE : State.ARMED;
         resetRun();
     }
@@ -180,12 +185,11 @@ public final class RaceEngine {
         onNotice.accept(new Notice("Sector " + (finalSector + 1),
                 Double.isFinite(referenceSector) ? finalTime - referenceSector : null,
                 Double.isFinite(referenceSector) && finalTime < referenceSector, NoticeKind.SECTOR));
-        for (int i = 0; i < bestSectors.length; i++) bestSectors[i] = Math.min(bestSectors[i], lap.sectorTime(i));
         if (record) best = lap;
         last = lap;
-        completed++;
+        lapCount++;
         onLap.accept(lap);
-        onNotice.accept(new Notice(record ? "Session best: " + Formats.time(duration) : "Lap: " + Formats.time(duration), delta, record, NoticeKind.LAP));
+        onNotice.accept(new Notice(record ? "All-time record: " + Formats.time(duration) : "Lap: " + Formats.time(duration), delta, record, NoticeKind.LAP));
         state = State.ARMED;
         elapsed = duration;
         match = null;
@@ -200,13 +204,7 @@ public final class RaceEngine {
     public Lap last() { return last; }
     public double elapsed() { return elapsed; }
     public int nextSector() { return nextSector; }
-    public int completed() { return completed; }
+    public int lapCount() { return lapCount; }
     public List<Double> currentSplits() { return List.copyOf(splits); }
     public ReferenceMatcher.Match match() { return match; }
-    public double optimal() {
-        double sum = 0;
-        for (double s : bestSectors) { if (!Double.isFinite(s)) return Double.NaN; sum += s; }
-        return bestSectors.length == 0 ? Double.NaN : sum;
-    }
-    public double bestSector(int index) { return bestSectors[index]; }
 }

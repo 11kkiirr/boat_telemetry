@@ -3,6 +3,9 @@ package dev.boattrainer.client;
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.boattrainer.core.*;
 import java.util.List;
+import java.nio.file.Path;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.Locale;
 import java.util.UUID;
 import net.fabricmc.api.ClientModInitializer;
@@ -35,7 +38,13 @@ public final class BoatTelemetryClient implements ClientModInitializer {
     public TrackDraft draft;
     public volatile String status = "Ready";
     public double speed;
-    private String context = "";
+    private SettingsStore preferences;
+    private LibraryLoader libraries;
+    private Path gameDirectory, scopeRoot;
+    private String context = "", legacyWorld = "", preferredTrack;
+    private CompletableFuture<TelemetryStore> loading;
+    private AtomicReference<String> loadWarning;
+    private volatile long scopeGeneration;
     private UUID boatId;
     private long lastNanos;
     private double clock;
@@ -43,12 +52,14 @@ public final class BoatTelemetryClient implements ClientModInitializer {
     private KeyMapping dashboard, restart, hud, line, mark;
 
     @Override public void onInitializeClient() {
-        store = new TelemetryStore(FabricLoader.getInstance().getGameDir().resolve("boat-telemetry"), message -> {
-            LOGGER.error(message);
-            status = message;
-        });
-        store.load();
-        race = new RaceEngine(store::record, this::notice);
+        gameDirectory = FabricLoader.getInstance().getGameDir();
+        preferences = new SettingsStore(gameDirectory.resolve("boat-telemetry/settings.json"), this::storageError);
+        preferences.load();
+        libraries = new LibraryLoader(this::storageError);
+        race = new RaceEngine(lap -> {
+            if (store == null) throw new IllegalStateException("No course library is active");
+            store.record(lap);
+        }, this::notice);
         var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath("boat_telemetry", "training"));
         dashboard = key("dashboard", InputConstants.KEY_B, category);
         restart = key("restart", InputConstants.KEY_R, category);
@@ -58,8 +69,8 @@ public final class BoatTelemetryClient implements ClientModInitializer {
         HudElementRegistry.attachElementBefore(VanillaHudElements.CHAT,
                 Identifier.fromNamespaceAndPath("boat_telemetry", "training"), new TrainingHud(this));
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
-        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> { store.saveSettings(); store.close(); ChartTexture.shutdown(); });
-        LOGGER.info("Boat Telemetry initialized; local data: {}", store.root());
+        ClientLifecycleEvents.CLIENT_STOPPING.register(client -> { preferences.save(); libraries.close(); preferences.close(); ChartTexture.shutdown(); });
+        LOGGER.info("Boat Telemetry initialized; per-world/server libraries enabled");
     }
     private KeyMapping key(String name, int code, KeyMapping.Category category) {
         return KeyMappingHelper.registerKeyMapping(new KeyMapping("key.boat_telemetry." + name, InputConstants.Type.KEYBOARD, code, category));
@@ -68,24 +79,13 @@ public final class BoatTelemetryClient implements ClientModInitializer {
         long now = System.nanoTime();
         double dt = lastNanos == 0 ? 0.05 : (now - lastNanos) / 1e9;
         lastNanos = now;
-        while (dashboard.consumeClick()) if (client.gui.screen() == null) client.gui.setScreen(new TrainingScreen(this));
+        updateStorage(client);
+        while (dashboard.consumeClick()) if (client.level != null && client.gui.screen() == null) client.gui.setScreen(new TrainingScreen(this));
         while (restart.consumeClick()) { race.abort("Lap aborted; cross the start gate to retry"); checkpointFlash = null; }
-        while (hud.consumeClick()) { settings().hud = !settings().hud; store.saveSettings(); }
-        while (line.consumeClick()) { settings().racingLine = !settings().racingLine; store.saveSettings(); }
+        while (hud.consumeClick()) { settings().hud = !settings().hud; saveSettings(); }
+        while (line.consumeClick()) { settings().racingLine = !settings().racingLine; saveSettings(); }
         while (mark.consumeClick()) markDraft();
-        if (client.level == null || client.player == null) {
-            if (!context.isEmpty()) { context = ""; race.newSession(null); }
-            boatId = null;
-            speed = 0;
-            return;
-        }
-        String currentContext = world() + "|" + dimension();
-        if (!context.equals(currentContext)) {
-            context = currentContext;
-            boatId = null;
-            if (selected == null || !matches(selected)) selected = store.tracks().stream().filter(this::matches).findFirst().orElse(null);
-            race.newSession(selected != null && matches(selected) ? selected : null);
-        }
+        if (client.level == null || client.player == null) { boatId = null; speed = 0; return; }
         if (client.isPaused()) return;
         clock += dt;
         if (client.player.getVehicle() instanceof AbstractBoat boat && boat.getControllingPassenger() == client.player
@@ -134,33 +134,105 @@ public final class BoatTelemetryClient implements ClientModInitializer {
         var player = Minecraft.getInstance().player;
         if (player != null) player.sendSystemMessage(Component.literal("[Boat Telemetry] " + Texts.diagnostic(message)));
     }
-    public Settings settings() { return store.settings(); }
-    public String world() {
+    private void storageError(String message) { LOGGER.error(message); status = message; }
+    public Settings settings() { return preferences.settings(); }
+    public void saveSettings() { preferences.save(); }
+    public boolean storageReady() { return store != null; }
+    public boolean storageHealthy() { return preferences.healthy() && (store == null || store.healthy()); }
+    public List<Track> tracks() { return store == null ? List.of() : store.tracks(); }
+    public Path dataDirectory() { return scopeRoot; }
+    private void updateStorage(Minecraft client) {
+        if (client.level == null || client.player == null) {
+            if (scopeRoot != null) {
+                retireStorage(); scopeRoot = null; context = ""; preferredTrack = null;
+                selected = null; draft = null; race.selectTrack(null, null, null, 0);
+                checkpointFlash = null; improvementSound = false;
+            }
+            return;
+        }
+        Path root;
+        String oldIdentity;
+        if (client.getSingleplayerServer() != null) {
+            Path world = client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
+            root = StoragePaths.singlePlayer(world);
+            oldIdentity = "local:" + world.getFileName();
+        } else if (client.getCurrentServer() != null) {
+            root = StoragePaths.server(gameDirectory, client.getCurrentServer().ip);
+            oldIdentity = "server:" + client.getCurrentServer().ip.toLowerCase(Locale.ROOT);
+        } else return;
+        if (!root.equals(scopeRoot)) openStorage(root, oldIdentity);
+        if (!context.equals(dimension())) {
+            context = dimension(); boatId = null; draft = null;
+            select(store == null ? null : tracks().stream().filter(this::matches).findFirst().orElse(null));
+            refreshScreen();
+        }
+        if (loading != null && loading.isDone()) {
+            var finished = loading; loading = null;
+            try {
+                store = finished.join();
+                Track choice = tracks().stream().filter(this::matches).filter(t -> t.id().equals(preferredTrack)).findFirst()
+                        .orElseGet(() -> tracks().stream().filter(this::matches).findFirst().orElse(null));
+                select(choice);
+                if (loadWarning.get() != null) status = loadWarning.get();
+            } catch (RuntimeException e) { storageError("Cannot open course library: " + e.getMessage()); }
+            refreshScreen();
+        }
+    }
+    private void retireStorage() {
+        scopeGeneration++;
+        if (store != null) { libraries.release(store); store = null; }
+        if (loading != null) {
+            // A rapid reconnect may leave a previous scan in flight. It must never become active.
+            loading.thenAccept(libraries::release); loading = null;
+        }
+    }
+    private void openStorage(Path root, String oldIdentity) {
+        if (selected != null) preferredTrack = selected.id();
+        retireStorage();
+        scopeRoot = root; legacyWorld = oldIdentity;
+        selected = null; draft = null; boatId = null;
+        race.selectTrack(null, null, null, 0); checkpointFlash = null; improvementSound = false;
+        status = "Loading courses and records";
+        loadWarning = new AtomicReference<>();
+        var warning = loadWarning;
+        long generation = scopeGeneration;
+        loading = libraries.open(gameDirectory.resolve("boat-telemetry"), root, oldIdentity, message -> {
+            LOGGER.error(message); warning.set(message);
+            if (generation == scopeGeneration) status = message;
+        });
+        refreshScreen();
+    }
+    public void reloadStorage() {
+        if (draft != null) { status = "Save or discard the draft before reloading files"; return; }
+        if (scopeRoot != null && loading == null) openStorage(scopeRoot, legacyWorld);
+    }
+    private void refreshScreen() {
         var client = Minecraft.getInstance();
-        if (client.getSingleplayerServer() != null)
-            return "local:" + client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize().getFileName();
-        if (client.getCurrentServer() != null) return "server:" + client.getCurrentServer().ip.toLowerCase(Locale.ROOT);
-        return "unknown";
+        if (client.gui.screen() instanceof TrainingScreen screen) screen.libraryChanged();
+        else if (client.gui.screen() instanceof TelemetryChartsScreen) client.gui.setScreen(new TrainingScreen(this));
     }
     public String dimension() {
         var level = Minecraft.getInstance().level;
         return level == null ? "unknown" : level.dimension().identifier().toString();
     }
-    public boolean matches(Track track) { return track.world().equals(world()) && track.dimension().equals(dimension()); }
-    public boolean draftMatches() { return draft != null && draft.world.equals(world()) && draft.dimension.equals(dimension()); }
+    public boolean matches(Track track) { return track.dimension().equals(dimension()); }
+    public boolean draftMatches() { return draft != null && draft.dimension.equals(dimension()); }
     public void select(Track track) {
         selected = track;
-        race.newSession(track != null && matches(track) ? track : null);
+        Track active = store != null && track != null && matches(track) ? track : null;
+        race.selectTrack(active, active == null ? null : store.best(active),
+                active == null ? null : store.latest(active), active == null ? 0 : store.lapCount(active));
         checkpointFlash = null;
         improvementSound = false;
-        status = track == null ? "No track selected" : matches(track) ? "Cross the start gate in the marked direction" : "This track belongs to another world or dimension";
+        status = track == null ? loading != null ? "Loading courses and records" : "No track selected"
+                : matches(track) ? "Cross the start gate in the marked direction" : "This track belongs to another dimension";
     }
-    public List<Lap> laps() { return store.laps(selected); }
-    public Lap archivedBest() { return store.best(selected); }
-    public Lap guideLap() { return race.best() != null ? race.best() : archivedBest(); }
+    public List<Lap> laps() { return store == null ? List.of() : store.laps(selected); }
+    public Lap bestLap() { return store == null ? null : store.best(selected); }
+    public Lap guideLap() { return bestLap(); }
     public Gate captureGate() {
         var player = Minecraft.getInstance().player;
-        if (player == null || !draftMatches()) throw new IllegalArgumentException("Enter the draft's world and dimension first");
+        if (player == null || !draftMatches()) throw new IllegalArgumentException("Enter the draft's dimension first");
         var entity = player.getVehicle() instanceof AbstractBoat boat ? boat : player;
         return new Gate(new Vec(entity.getX(), entity.getY(), entity.getZ()), player.getYRot(), settings().gateWidth, settings().gateHeight);
     }

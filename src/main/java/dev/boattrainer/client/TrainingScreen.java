@@ -62,7 +62,7 @@ public final class TrainingScreen extends Screen {
     }
     private void changeTab(int next) { closeCharts(); tab = next; scroll = 0; playing = false; rebuild(); }
     private void chooseTrack(int direction) {
-        var tracks = mod.store.tracks();
+        var tracks = mod.tracks();
         if (tracks.isEmpty()) return;
         int index = mod.selected == null ? -1 : tracks.indexOf(mod.selected);
         closeCharts();
@@ -80,7 +80,7 @@ public final class TrainingScreen extends Screen {
     private void trainingWidgets() {
         selectionWidgets();
         int w = (span - 12) / 3;
-        button(tr("session.new"), left, 26, w, () -> { mod.select(mod.selected); rebuild(); });
+        button(tr("storage.reload"), left, 26, w, mod::reloadStorage);
         button(tr("lap.abort"), left + w + 6, 26, w, () -> mod.race.abort("Lap aborted; cross start to retry"));
         button(tr("lap.analyze"), left + (w + 6) * 2, 26, w, () -> changeTab(2));
     }
@@ -91,7 +91,8 @@ public final class TrainingScreen extends Screen {
             int w = (span - 6) / 2;
             button(tr("track.new"), left, 49, w, () -> {
                 if (minecraft.player == null) { mod.status = "Enter a world to create a track"; return; }
-                mod.draft = new TrackDraft(mod.world(), mod.dimension());
+                if (!mod.storageReady()) { mod.status = "Loading courses and records"; return; }
+                mod.draft = new TrackDraft(mod.dimension());
                 mod.race.abort("Track editor opened");
                 rebuild();
             });
@@ -112,11 +113,11 @@ public final class TrainingScreen extends Screen {
         button(draft.sprint ? tr("track.sprint") : tr("track.circuit"), left, 53, w, () -> { draft.sprint = !draft.sprint; rebuild(); });
         button(tr("gate.width", Formats.number(mod.settings().gateWidth)), left + w + 6, 53, w, () -> {
             mod.settings().gateWidth = cycle(mod.settings().gateWidth, new double[] {4, 8, 16, 24, 32, 48, 64, 128});
-            mod.store.saveSettings(); rebuild();
+            mod.saveSettings(); rebuild();
         });
         button(tr("gate.height", Formats.number(mod.settings().gateHeight)), left + (w + 6) * 2, 53, w, () -> {
             mod.settings().gateHeight = cycle(mod.settings().gateHeight, new double[] {4, 8, 16, 32, 64});
-            mod.store.saveSettings(); rebuild();
+            mod.saveSettings(); rebuild();
         });
         button(tr("gate.set_start"), left, 81, w, () -> capture(() -> draft.start = mod.captureGate()));
         button(tr("gate.add_sector"), left + w + 6, 81, w, () -> { mod.markDraft(); rebuild(); });
@@ -140,7 +141,7 @@ public final class TrainingScreen extends Screen {
         button(tr("track.save"), left, 173, w, () -> {
             try {
                 Track track = draft.build();
-                if (!mod.store.healthy()) { mod.status = "Storage needs attention; see the game log"; return; }
+                if (!mod.storageReady() || !mod.storageHealthy()) { mod.status = "Storage needs attention; see the game log"; return; }
                 mod.store.saveTrack(track);
                 mod.draft = null;
                 mod.select(track);
@@ -181,7 +182,7 @@ public final class TrainingScreen extends Screen {
     private void refreshAnalysis() {
         List<Lap> laps = mod.laps();
         lapIndex = Math.clamp(lapIndex, 0, Math.max(0, laps.size() - 1));
-        Lap next = laps.isEmpty() ? null : laps.get(lapIndex), nextReference = mod.archivedBest();
+        Lap next = laps.isEmpty() ? null : laps.get(lapIndex), nextReference = mod.bestLap();
         if (map == null || viewed != next || reference != nextReference) {
             if (map != null) map.close();
             if (speedView != null) speedView.close();
@@ -214,10 +215,13 @@ public final class TrainingScreen extends Screen {
         toggle(tr("settings.ghost"), 58, s.ghost, () -> s.ghost = !s.ghost);
         toggle(tr("settings.gates"), 87, s.gateMarkers, () -> s.gateMarkers = !s.gateMarkers);
         toggle(tr("settings.sound"), 116, s.sounds, () -> s.sounds = !s.sounds);
-        button(tr("settings.speed", Texts.unit(s)), left, 145, span, () -> { s.kmh = !s.kmh; mod.store.saveSettings(); rebuild(); });
+        button(tr("settings.speed", Texts.unit(s)), left, 145, span, () -> { s.kmh = !s.kmh; mod.saveSettings(); rebuild(); });
+        button(tr("storage.open"), left, 174, span, () -> {
+            if (mod.storageReady()) com.mojang.blaze3d.Blaze3D.openUri(mod.dataDirectory().toUri());
+        });
     }
     private void toggle(String label, int offset, boolean value, Runnable action) {
-        button(tr("settings.toggle", label, value ? tr("enabled") : tr("disabled")), left, offset, span, () -> { action.run(); mod.store.saveSettings(); rebuild(); });
+        button(tr("settings.toggle", label, value ? tr("enabled") : tr("disabled")), left, offset, span, () -> { action.run(); mod.saveSettings(); rebuild(); });
     }
     private String speed(double mps) { return Formats.number(mod.settings().speed(mps)) + " " + Texts.unit(mod.settings()); }
 
@@ -248,7 +252,7 @@ public final class TrainingScreen extends Screen {
         g.disableScissor();
         int closeWidth = font.width(tr("close"));
         g.fill(left, height - 30, left + span, height - 29, 0xFF233247);
-        g.text(font, font.plainSubstrByWidth(Texts.diagnostic(mod.status), span - closeWidth - 8), left, height - 23, mod.store.healthy() ? MUTED : Charts.RED);
+        g.text(font, font.plainSubstrByWidth(Texts.diagnostic(mod.status), span - closeWidth - 8), left, height - 23, mod.storageHealthy() ? MUTED : Charts.RED);
         g.text(font, tr("close"), left + span - closeWidth, height - 23, ACCENT);
         if (maxScroll() > 0) {
             int area = height - top - 34;
@@ -275,13 +279,12 @@ public final class TrainingScreen extends Screen {
         drawSelection(g);
         int half = (span - 12) / 2;
         var race = mod.race;
-        valueLine(g, race.state() == RaceEngine.State.RUNNING ? tr("race.progress", race.completed() + 1, race.nextSector() + 1) : tr("race.armed"), Formats.time(race.elapsed()), 58, half, TEXT);
+        valueLine(g, race.state() == RaceEngine.State.RUNNING ? tr("race.progress", race.lapCount() + 1, race.nextSector() + 1) : tr("race.armed"), Formats.time(race.elapsed()), 58, half, TEXT);
         valueLine(g, tr("race.best"), race.best() == null ? "--:--.---" : Formats.time(race.best().duration()), 72, half, Charts.GREEN);
         valueLine(g, tr("race.delta"), race.match() == null ? "--.---" : Formats.delta(race.match().delta()) + " " + tr("unit.seconds"), 86, half,
                 race.match() != null && race.match().delta() > 0 ? Charts.RED : Charts.GREEN);
-        valueLine(g, tr("race.optimal"), Formats.time(race.optimal()), 100, half, ACCENT);
-        valueLine(g, tr("race.speed"), speed(mod.speed), 114, half, TEXT);
-        valueLine(g, tr("race.laps"), "" + race.completed(), 128, half, TEXT);
+        valueLine(g, tr("race.speed"), speed(mod.speed), 100, half, TEXT);
+        valueLine(g, tr("race.laps"), "" + race.lapCount(), 114, half, TEXT);
         Lap guide = mod.guideLap();
         if (map == null || cachedGuide != guide) {
             if (map != null) map.close();
@@ -381,13 +384,15 @@ public final class TrainingScreen extends Screen {
         paragraph(g, tr("analysis.help"), footer + 42, MUTED);
     }
     private void drawSettings(GuiGraphicsExtractor g) {
-        text(g, tr("settings.position"), 179, MUTED);
-        paragraph(g, tr("settings.recording"), 216, MUTED);
-        int storage = 234 + paragraphHeight("settings.recording");
+        text(g, tr("settings.position"), 205, MUTED);
+        paragraph(g, tr("settings.recording"), 240, MUTED);
+        int storage = 258 + paragraphHeight("settings.recording");
         text(g, tr("settings.storage"), storage, ACCENT);
-        paragraph(g, tr("settings.history"), storage + 21, MUTED);
+        String path = mod.dataDirectory() == null ? "--" : mod.dataDirectory().toString();
+        paragraph(g, path, storage + 19, MUTED);
+        paragraph(g, tr("settings.history"), storage + 35 + pathHeight(), MUTED);
     }
-    private static final String[] GUIDE_SECTIONS = {"create", "train", "pace", "analyze", "keys"};
+    private static final String[] GUIDE_SECTIONS = {"create", "train", "pace", "analyze", "share", "keys"};
     private void drawGuide(GuiGraphicsExtractor g) {
         int offset = 2;
         for (String section : GUIDE_SECTIONS) {
@@ -396,6 +401,15 @@ public final class TrainingScreen extends Screen {
             offset += 43 + paragraphHeight("guide." + section + "_help");
         }
         paragraph(g, tr("guide.limits"), offset, MUTED);
+    }
+    public void libraryChanged() {
+        closeCharts(); viewed = reference = cachedGuide = metricsLap = null;
+        lapIndex = 0; playhead = 0; playing = false; scroll = 0;
+        rebuild();
+    }
+    private int pathHeight() {
+        String path = mod.dataDirectory() == null ? "--" : mod.dataDirectory().toString();
+        return font.split(Component.literal(path), Math.max(1, span - 8)).size() * font.lineHeight;
     }
     private int paragraphHeight(String key) {
         return paragraphHeights.computeIfAbsent(key, k ->
@@ -415,7 +429,7 @@ public final class TrainingScreen extends Screen {
             case 0 -> Math.max(160, trainingMapHeight() + 78) + 40 + (mod.race.track() == null ? 1 : mod.race.track().sectorCount()) * 15;
             case 1 -> mod.draft == null ? 161 + paragraphHeight("editor.intro") + paragraphHeight("editor.types") + paragraphHeight("editor.revision_help") : draftPreviewOffset() + 160;
             case 2 -> viewed == null ? 120 : analysisDetails() + 410 + viewed.splits().size() * 15;
-            case 3 -> 273 + paragraphHeight("settings.recording") + paragraphHeight("settings.history");
+            case 3 -> 315 + paragraphHeight("settings.recording") + pathHeight() + paragraphHeight("settings.history");
             default -> guideHeight();
         };
     }

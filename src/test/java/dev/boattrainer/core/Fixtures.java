@@ -7,7 +7,7 @@ import java.util.UUID;
 final class Fixtures {
     static Gate gate(double z) { return new Gate(new Vec(0, 0, z), 0, 4, 4); }
     static Track sprint() {
-        return new Track(UUID.randomUUID().toString(), "Test sprint", "test-world", "minecraft:overworld", 1,
+        return new Track(UUID.randomUUID().toString(), "Test sprint", "minecraft:overworld", 1,
                 gate(0), List.of(gate(5)), gate(10));
     }
     static Sample frame(double time, double x, double z) {

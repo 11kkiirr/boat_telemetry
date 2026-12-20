@@ -11,7 +11,6 @@ import java.util.UUID;
 public final class TrackDraft {
     public String id = UUID.randomUUID().toString();
     public String name = tr("track.default");
-    public String world;
     public String dimension;
     public int revision = 1;
     public boolean sprint;
@@ -20,9 +19,9 @@ public final class TrackDraft {
     public final List<Gate> sectors = new ArrayList<>();
     public int selectedGate;
 
-    public TrackDraft(String world, String dimension) { this.world = world; this.dimension = dimension; }
+    public TrackDraft(String dimension) { this.dimension = dimension; }
     public static TrackDraft edit(Track track) {
-        TrackDraft draft = new TrackDraft(track.world(), track.dimension());
+        TrackDraft draft = new TrackDraft(track.dimension());
         draft.id = track.id();
         draft.name = track.name();
         draft.revision = track.revision() + 1;
@@ -34,7 +33,7 @@ public final class TrackDraft {
     }
     public Track build() {
         if (sprint && finish == null) throw new IllegalArgumentException("Place a finish gate first");
-        return new Track(id, name.strip(), world, dimension, revision, start, sectors, sprint ? finish : null);
+        return new Track(id, name.strip(), dimension, revision, start, sectors, sprint ? finish : null);
     }
     public List<Gate> gates() {
         List<Gate> all = new ArrayList<>();

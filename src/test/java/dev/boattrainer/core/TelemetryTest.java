@@ -41,8 +41,8 @@ class TelemetryTest {
     }
     @Test void rejectsTracksWithoutLapValidationGatesOrWithDuplicateGates() {
         Track t = Fixtures.sprint();
-        assertThrows(IllegalArgumentException.class, () -> new Track(t.id(), t.name(), t.world(), t.dimension(), 1, t.start(), List.of(), null));
-        assertThrows(IllegalArgumentException.class, () -> new Track(t.id(), t.name(), t.world(), t.dimension(), 1, t.start(), List.of(t.start()), t.finish()));
+        assertThrows(IllegalArgumentException.class, () -> new Track(t.id(), t.name(), t.dimension(), 1, t.start(), List.of(), null));
+        assertThrows(IllegalArgumentException.class, () -> new Track(t.id(), t.name(), t.dimension(), 1, t.start(), List.of(t.start()), t.finish()));
     }
     @Test void rejectsInvalidLapSamplesAndSplitOrder() {
         Lap lap = Fixtures.lap(Fixtures.sprint(), 4);

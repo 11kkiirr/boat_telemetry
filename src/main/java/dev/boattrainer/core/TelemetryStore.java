@@ -1,136 +1,133 @@
 package dev.boattrainer.core;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import java.io.BufferedWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.Comparator;
-import java.util.List;
 import java.util.HashMap;
-import java.util.Map;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Locale;
-import java.util.UUID;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-import java.util.concurrent.TimeUnit;
+import java.util.Map;
+import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.function.Consumer;
 
-/** All persisted names are generated UUIDs; display names never become paths. */
+/** One portable world/server directory. JSON courses have no world or server identity. */
 public final class TelemetryStore implements AutoCloseable {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
+    record TrackFile(int schemaVersion, Track track) { }
+    record LapFile(int schemaVersion, Lap lap) { }
+    private static final Comparator<Lap> CHRONOLOGICAL = Comparator.comparingLong(Lap::recordedAt).thenComparing(Lap::id);
     private final Path root;
     private final Consumer<String> error;
-    private final ExecutorService writer = Executors.newSingleThreadExecutor(r -> {
-        Thread thread = new Thread(r, "Boat Telemetry storage");
-        thread.setDaemon(true);
-        return thread;
-    });
-    private final List<Track> tracks = new ArrayList<>();
-    private final List<Lap> history = new ArrayList<>();
-    private final Map<String, Lap> bestLaps = new HashMap<>();
-    private Settings settings = new Settings();
+    private final StorageWriter writer;
+    private final Map<String, Track> tracks = new HashMap<>();
+    private final Map<String, Lap> bestLaps = new HashMap<>(), latestLaps = new HashMap<>();
+    private final Map<String, Integer> counts = new HashMap<>();
+    private final Set<String> seen = new HashSet<>();
+    private final PriorityQueue<Lap> recent = new PriorityQueue<>(CHRONOLOGICAL);
     private volatile boolean healthy = true;
+    private boolean loaded;
 
     public TelemetryStore(Path root, Consumer<String> error) {
-        this.root = root;
-        this.error = error;
+        this.root = root.toAbsolutePath().normalize(); this.error = error;
+        writer = new StorageWriter(this::fail);
     }
-    private record TrackFile(int schemaVersion, List<Track> tracks) { }
-    private record LapFile(int schemaVersion, Lap lap) { }
-
+    static String key(Lap lap) { return lap.trackId() + "-r" + lap.revision(); }
+    static String key(Track track) { return track.id() + "-r" + track.revision(); }
+    static Path trackPath(Path root, Track track) { return root.resolve("tracks").resolve(track.id() + ".json"); }
+    static Path lapPath(Path root, Lap lap) {
+        return root.resolve("laps").resolve(key(lap)).resolve(lap.recordedAt() + "-" + lap.id() + ".json");
+    }
     public void load() {
+        if (loaded) throw new IllegalStateException("Library already loaded");
+        loaded = true;
         try {
-            Files.createDirectories(root.resolve("laps"));
-            Files.createDirectories(root.resolve("bests"));
-            Files.createDirectories(root.resolve("exports"));
-        }
-        catch (IOException e) { fail("Cannot create telemetry directory: " + e.getMessage()); return; }
-        if (Files.exists(root.resolve("settings.json"))) {
-            try {
-                Settings read = GSON.fromJson(Files.readString(root.resolve("settings.json")), Settings.class);
-                read.validate();
-                settings = read;
-            } catch (Exception e) { fail("Cannot read settings.json; defaults are active. File preserved."); }
-        }
-        if (Files.exists(root.resolve("tracks.json"))) {
-            try {
-                TrackFile file = GSON.fromJson(Files.readString(root.resolve("tracks.json")), TrackFile.class);
-                if (file.schemaVersion != 1 || file.tracks == null) throw new IOException("Unsupported schema");
-                tracks.addAll(file.tracks);
-            } catch (Exception e) { fail("Cannot read tracks.json; original file preserved. Restore it before saving tracks."); }
-        }
-        try (var files = Files.list(root.resolve("bests"))) {
-            for (Path path : files.filter(p -> p.toString().endsWith(".json")).toList()) {
+            for (String directory : List.of("tracks", "laps", "bests", "exports")) Files.createDirectories(root.resolve(directory));
+        } catch (IOException e) { fail("Cannot create telemetry directory: " + e.getMessage()); return; }
+        try (var files = Files.list(root.resolve("tracks"))) {
+            for (Path path : files.filter(TelemetryStore::jsonFile).toList()) {
                 try {
-                    LapFile file = GSON.fromJson(Files.readString(path), LapFile.class);
-                    if (file.schemaVersion != 1 || file.lap == null) throw new IOException("Unsupported schema");
-                    bestLaps.merge(key(file.lap), file.lap, (a, b) -> a.duration() <= b.duration() ? a : b);
-                } catch (Exception e) { error.accept("Skipped unreadable archived best: " + path.getFileName()); }
+                    TrackFile file = StorageFiles.JSON.fromJson(Files.readString(path), TrackFile.class);
+                    if (file.schemaVersion() != 2 || file.track() == null || !path.equals(trackPath(root, file.track())))
+                        throw new IOException("Invalid course file or schema");
+                    tracks.put(file.track().id(), file.track());
+                } catch (Exception e) { fail("Cannot read course; original file preserved: " + path.getFileName()); }
             }
-        } catch (IOException e) { fail("Cannot read archived bests: " + e.getMessage()); }
-        try (var files = Files.list(root.resolve("laps"))) {
-            // Keep the latest 100 recordings in memory. Older recordings remain on disk.
-            List<Path> paths = files.filter(p -> p.toString().endsWith(".json"))
-                    .sorted(Comparator.comparing((Path p) -> p.getFileName().toString()).reversed()).limit(100).toList();
-            for (Path path : paths) {
-                try {
-                    LapFile file = GSON.fromJson(Files.readString(path), LapFile.class);
-                    if (file.schemaVersion != 1 || file.lap == null) throw new IOException("Unsupported schema");
-                    history.add(file.lap);
-                    bestLaps.merge(key(file.lap), file.lap, (a, b) -> a.duration() <= b.duration() ? a : b);
-                } catch (Exception e) { error.accept("Skipped unreadable recording: " + path.getFileName()); }
-            }
-        } catch (IOException e) { fail("Cannot read lap history: " + e.getMessage()); }
-        history.sort(Comparator.comparingLong(Lap::recordedAt).reversed());
+        } catch (IOException e) { fail("Cannot read courses: " + e.getMessage()); }
+        // Index every valid recording, even beyond the viewer limit. Keep telemetry only for the
+        // latest 100 laps and each layout's best/latest. The client runs this scan off the render thread.
+        loadLaps(root.resolve("laps"), 2, false);
+        loadLaps(root.resolve("bests"), 1, true);
     }
-
-    public List<Track> tracks() { return List.copyOf(tracks); }
-    public Settings settings() { return settings; }
+    private static boolean jsonFile(Path path) {
+        return Files.isRegularFile(path, java.nio.file.LinkOption.NOFOLLOW_LINKS) && path.getFileName().toString().endsWith(".json");
+    }
+    private void loadLaps(Path directory, int depth, boolean recordCache) {
+        try (var files = Files.walk(directory, depth)) {
+            for (Path path : files.filter(TelemetryStore::jsonFile).toList()) {
+                try {
+                    LapFile file = StorageFiles.JSON.fromJson(Files.readString(path), LapFile.class);
+                    if (file.schemaVersion() != 1 || file.lap() == null) throw new IOException("Invalid recording schema");
+                    validate(file.lap());
+                    index(file.lap());
+                } catch (Exception e) {
+                    error.accept((recordCache ? "Skipped unreadable archived best: " : "Skipped unreadable recording: ") + path.getFileName());
+                }
+            }
+        } catch (IOException e) { fail((recordCache ? "Cannot read archived bests: " : "Cannot read lap history: ") + e.getMessage()); }
+    }
+    private void validate(Lap lap) {
+        Track track = tracks.get(lap.trackId());
+        if (track != null && track.revision() == lap.revision() && track.sectorCount() != lap.splits().size())
+            throw new IllegalArgumentException("Recording sectors do not match course revision");
+    }
+    private boolean index(Lap lap) {
+        if (!seen.add(lap.id())) return false;
+        String key = key(lap);
+        counts.merge(key, 1, Integer::sum);
+        bestLaps.merge(key, lap, (a, b) -> a.duration() <= b.duration() ? a : b);
+        latestLaps.merge(key, lap, (a, b) -> CHRONOLOGICAL.compare(a, b) >= 0 ? a : b);
+        recent.add(lap);
+        if (recent.size() > 100) recent.remove();
+        return true;
+    }
+    public List<Track> tracks() {
+        return tracks.values().stream().sorted(Comparator.comparing(Track::name).thenComparing(Track::id)).toList();
+    }
     public Path root() { return root; }
     public boolean healthy() { return healthy; }
     public List<Lap> laps(Track track) {
         if (track == null) return List.of();
-        List<Lap> laps = new ArrayList<>(history.stream()
-                .filter(l -> l.trackId().equals(track.id()) && l.revision() == track.revision()).toList());
-        Lap best = best(track);
-        if (best != null && laps.stream().noneMatch(l -> l.id().equals(best.id()))) laps.add(best);
+        List<Lap> laps = new ArrayList<>(recent.stream().filter(l -> key(l).equals(key(track))).toList());
+        for (Lap lap : new Lap[] {best(track), latest(track)})
+            if (lap != null && laps.stream().noneMatch(l -> l.id().equals(lap.id()))) laps.add(lap);
+        laps.sort(CHRONOLOGICAL.reversed());
         return List.copyOf(laps);
     }
-    private static String key(Lap lap) { return lap.trackId() + "-r" + lap.revision(); }
-    public Lap best(Track track) { return track == null ? null : bestLaps.get(track.id() + "-r" + track.revision()); }
+    public Lap best(Track track) { return track == null ? null : bestLaps.get(key(track)); }
+    public Lap latest(Track track) { return track == null ? null : latestLaps.get(key(track)); }
+    public int lapCount(Track track) { return track == null ? 0 : counts.getOrDefault(key(track), 0); }
     public void saveTrack(Track track) {
-        // Never overwrite a damaged library with an empty in-memory copy.
         if (!healthy) { error.accept("Storage needs attention; track was not saved."); return; }
-        tracks.removeIf(t -> t.id().equals(track.id()));
-        tracks.add(track);
-        String content = GSON.toJson(new TrackFile(1, tracks));
-        submit(() -> atomicWrite(root.resolve("tracks.json"), content));
-    }
-    public void saveSettings() {
-        if (!healthy) return;
-        String content = GSON.toJson(settings);
-        submit(() -> atomicWrite(root.resolve("settings.json"), content));
+        tracks.put(track.id(), track);
+        String content = StorageFiles.JSON.toJson(new TrackFile(2, track));
+        writer.submit(() -> StorageFiles.write(trackPath(root, track), content));
     }
     public void record(Lap lap) {
-        history.addFirst(lap);
-        if (history.size() > 100) history.removeLast();
-        submit(() -> atomicWrite(root.resolve("laps").resolve(lap.recordedAt() + "-" + lap.id() + ".json"),
-                GSON.toJson(new LapFile(1, lap))));
-        Lap best = bestLaps.get(key(lap));
-        if (best == null || lap.duration() < best.duration()) {
-            bestLaps.put(key(lap), lap);
-            submit(() -> atomicWrite(root.resolve("bests").resolve(key(lap) + ".json"), GSON.toJson(new LapFile(1, lap))));
-        }
+        validate(lap);
+        if (!index(lap)) return;
+        String content = StorageFiles.JSON.toJson(new LapFile(1, lap));
+        writer.submit(() -> StorageFiles.write(lapPath(root, lap), content));
+        if (bestLaps.get(key(lap)) == lap)
+            writer.submit(() -> StorageFiles.write(root.resolve("bests").resolve(key(lap) + ".json"), content));
     }
     public Path exportCsv(Lap lap) {
         Path output = root.resolve("exports").resolve(lap.id() + ".csv");
-        submit(() -> {
+        writer.submit(() -> {
             Path temp = output.resolveSibling(output.getFileName() + ".tmp");
             try (BufferedWriter out = Files.newBufferedWriter(temp, StandardCharsets.UTF_8)) {
                 out.write("time_s,x_m,y_m,z_m,speed_mps,speed_kmh,yaw_deg,drift_deg,yaw_rate_deg_s,left,right,forward,backward,collision,sector\n");
@@ -143,28 +140,10 @@ public final class TelemetryStore implements AutoCloseable {
                             sample.left(), sample.right(), sample.forward(), sample.backward(), sample.collision(), sector));
                 }
             }
-            move(temp, output);
+            StorageFiles.replace(temp, output);
         });
         return output;
     }
-    private static void atomicWrite(Path path, String content) throws IOException {
-        Path temp = path.resolveSibling(path.getFileName() + "." + UUID.randomUUID() + ".tmp");
-        try { Files.writeString(temp, content, StandardCharsets.UTF_8); move(temp, path); }
-        finally { Files.deleteIfExists(temp); }
-    }
-    private static void move(Path from, Path to) throws IOException {
-        try { Files.move(from, to, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
-        catch (AtomicMoveNotSupportedException e) { Files.move(from, to, StandardCopyOption.REPLACE_EXISTING); }
-    }
-    private interface IoTask { void run() throws Exception; }
-    private void submit(IoTask task) {
-        writer.submit(() -> { try { task.run(); } catch (Exception e) { fail("Telemetry save failed: " + e.getMessage()); } });
-    }
     private void fail(String message) { healthy = false; error.accept(message); }
-    @Override public void close() {
-        writer.shutdown();
-        try {
-            if (!writer.awaitTermination(15, TimeUnit.SECONDS)) error.accept("Telemetry writes have not finished before shutdown.");
-        } catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-    }
+    @Override public void close() { writer.close(); }
 }

@@ -3,11 +3,11 @@ package dev.boattrainer.core;
 import java.util.List;
 import java.util.UUID;
 
-public record Track(String id, String name, String world, String dimension, int revision,
+public record Track(String id, String name, String dimension, int revision,
                     Gate start, List<Gate> sectors, Gate finish) {
     public Track {
         UUID.fromString(id);
-        if (name == null || name.isBlank() || name.length() > 48 || world == null || world.isBlank()
+        if (name == null || name.isBlank() || name.length() > 48
                 || dimension == null || dimension.isBlank() || revision < 1 || start == null || sectors == null)
             throw new IllegalArgumentException("Invalid track");
         sectors = List.copyOf(sectors);
