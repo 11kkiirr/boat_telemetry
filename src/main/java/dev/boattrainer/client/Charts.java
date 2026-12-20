@@ -1,5 +1,7 @@
 package dev.boattrainer.client;
 
+import static dev.boattrainer.client.Texts.tr;
+
 import dev.boattrainer.core.*;
 import java.awt.BasicStroke;
 import java.awt.Color;
@@ -65,14 +67,14 @@ public final class Charts {
             texture.draw(g, x, y, w, h, revision, raster -> paint(raster, p, w, h));
             g.enableScissor(x, y, x + w, y + h);
             if (track != null) {
-                label(g, p, track.start(), "S", x, y, GREEN);
+                label(g, p, track.start(), tr("map.start"), x, y, GREEN);
                 for (int i = 0; i < track.sectors().size(); i++) label(g, p, track.sectors().get(i), "" + (i + 1), x, y, 0xFFFFC76A);
-                if (!track.circuit()) label(g, p, track.finish(), "F", x, y, GREEN);
+                if (!track.circuit()) label(g, p, track.finish(), tr("map.finish"), x, y, GREEN);
             }
             if (lap != null) dot(g, p, lap.atTime(playhead * lap.duration()).position(), x, y, 0xFFFFFFFF);
             if (reference != null && reference != lap) dot(g, p, reference.atTime(playhead * reference.duration()).position(), x, y, CYAN);
             if (current != null) dot(g, p, current, x, y, 0xFFFFFFFF);
-            g.text(Minecraft.getInstance().font, "N ^", x + 6, y + 6, 0xFF8DA5BD);
+            g.text(Minecraft.getInstance().font, tr("map.north"), x + 6, y + 6, 0xFF8DA5BD);
             g.disableScissor();
         }
         private void paint(Graphics2D g, Projection p, int w, int h) {
@@ -147,7 +149,7 @@ public final class Charts {
             });
             int px = x + (int) ((w - 1) * playhead);
             g.verticalLine(px, y, y + h - 1, 0xD9FFFFFF);
-            g.text(Minecraft.getInstance().font, Formats.number(settings.speed(maximum)) + " " + settings.unit(), x + 5, y + 4, 0xFF8DA5BD);
+            g.text(Minecraft.getInstance().font, Formats.number(settings.speed(maximum)) + " " + Texts.unit(settings), x + 5, y + 4, 0xFF8DA5BD);
         }
         private void graph(Graphics2D g, Lap data, int w, int h, int color) {
             if (data == null) return;

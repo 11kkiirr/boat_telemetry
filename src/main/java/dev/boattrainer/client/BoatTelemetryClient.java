@@ -118,7 +118,10 @@ public final class BoatTelemetryClient implements ClientModInitializer {
     private static double wrap(double degrees) { return ((degrees + 180) % 360 + 360) % 360 - 180; }
     private void notice(RaceEngine.Notice notice) {
         if (notice.kind() == RaceEngine.NoticeKind.MESSAGE) {
-            status = notice.text(); checkpointFlash = null; improvementSound = false; return;
+            status = notice.text(); checkpointFlash = null; improvementSound = false;
+            if (RaceEngine.BACKWARDS_MESSAGE.equals(notice.text())) Minecraft.getInstance().gui.hud.setOverlayMessage(
+                    Component.translatable("boat_telemetry.message.wrong_way_short"), false);
+            return;
         }
         checkpointFlash = new TimedNotice(notice, System.nanoTime() + 1_000_000_000L);
         improvementSound = notice.delta() != null && notice.delta() < 0;
@@ -129,7 +132,7 @@ public final class BoatTelemetryClient implements ClientModInitializer {
     public void message(String message) {
         status = message;
         var player = Minecraft.getInstance().player;
-        if (player != null) player.sendSystemMessage(Component.literal("[Boat Telemetry] " + message));
+        if (player != null) player.sendSystemMessage(Component.literal("[Boat Telemetry] " + Texts.diagnostic(message)));
     }
     public Settings settings() { return store.settings(); }
     public String world() {

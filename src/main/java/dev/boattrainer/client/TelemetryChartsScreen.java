@@ -1,5 +1,7 @@
 package dev.boattrainer.client;
 
+import static dev.boattrainer.client.Texts.tr;
+
 import com.mojang.blaze3d.platform.InputConstants;
 import dev.boattrainer.core.*;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -20,7 +22,7 @@ public final class TelemetryChartsScreen extends Screen {
     private boolean showSpeed;
     private double playhead;
     public TelemetryChartsScreen(Screen parent, Track track, Lap lap, Lap reference, Settings settings) {
-        super(Component.literal("Telemetry charts"));
+        super(Component.literal(tr("chart.title")));
         this.parent = parent; this.track = track; this.lap = lap; this.reference = reference; this.settings = settings;
     }
     @Override protected void init() {
@@ -30,22 +32,22 @@ public final class TelemetryChartsScreen extends Screen {
         int available = Math.max(60, height - 132);
         mapX = graphX = left; mapY = graphY = 70;
         mapW = graphW = span; mapH = graphH = available;
-        addRenderableWidget(new TrainingButton("Map", left, 43, 82, () -> showSpeed = false));
-        addRenderableWidget(new TrainingButton("Speed", left + 88, 43, 82, () -> showSpeed = true));
-        addRenderableWidget(new TrainingButton("Back", left, height - 27, 72, this::onClose));
-        addRenderableWidget(new TrainingButton("Reset map", left + 78, height - 27, 88, () -> map.reset()));
+        addRenderableWidget(new TrainingButton(tr("chart.map"), left, 43, 82, () -> showSpeed = false));
+        addRenderableWidget(new TrainingButton(tr("chart.speed"), left + 88, 43, 82, () -> showSpeed = true));
+        addRenderableWidget(new TrainingButton(tr("back"), left, height - 27, 72, this::onClose));
+        addRenderableWidget(new TrainingButton(tr("chart.reset"), left + 78, height - 27, 88, () -> map.reset()));
     }
     @Override public void extractRenderState(GuiGraphicsExtractor g, int mouseX, int mouseY, float partialTick) {
         g.fill(0, 0, width, height, 0xFA0A111C);
         g.text(font, font.plainSubstrByWidth(track.name(), span), left, 12, 0xFFEDF4FF);
-        g.text(font, font.plainSubstrByWidth("MAP: wheel zoom / drag pan    SPEED: hover to inspect", span), left, 28, 0xFF8DA5BD);
+        g.text(font, font.plainSubstrByWidth(tr("chart.help"), span), left, 28, 0xFF8DA5BD);
         if (showSpeed && inside(mouseX, mouseY, graphX, graphY, graphW, graphH))
             playhead = Math.clamp((mouseX - graphX) / (double) Math.max(1, graphW - 1), 0, 1);
         if (showSpeed) graph.draw(g, settings, graphX, graphY, graphW, graphH, playhead);
         else map.draw(g, mapX, mapY, mapW, mapH, playhead, null);
         Sample sample = lap.atTime(playhead * lap.duration());
-        String info = Formats.time(sample.time()) + "    " + Formats.number(settings.speed(sample.speed())) + " " + settings.unit()
-                + "    Drift " + Formats.number(sample.drift()) + " deg";
+        String info = Formats.time(sample.time()) + "    " + Formats.number(settings.speed(sample.speed())) + " " + Texts.unit(settings)
+                + tr("chart.drift", Formats.number(sample.drift()));
         g.text(font, font.plainSubstrByWidth(info, span), left, height - 44, 0xFFEDF4FF);
         if (showSpeed) {
             g.text(font, "0%", graphX + 2, graphY + graphH + 3, 0xFF8DA5BD);

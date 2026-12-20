@@ -18,8 +18,11 @@ public final class TrainingClientTest implements FabricClientGameTest {
     @Override public void runTest(ClientGameTestContext context) {
         BoatTelemetryClient mod = FabricLoader.getInstance().getEntrypoints("client", ClientModInitializer.class).stream()
                 .filter(e -> e instanceof BoatTelemetryClient).map(e -> (BoatTelemetryClient) e).findFirst().orElseThrow();
+        context.runOnClient(client -> client.options.renderDistance().set(4));
+        selectLanguage(context, "en_us");
         try (var world = context.worldBuilder().create()) {
             // Exercise the real boat/controller/tick adapter on ice before the viewer fixtures.
+            world.getServer().runCommand("forceload add -8 -8 8 80");
             world.getServer().runCommand("fill -8 -60 -8 8 -60 80 minecraft:blue_ice");
             world.getServer().runCommand("tp @p 0 -58 -3 0 0");
             world.getServer().runCommand("summon minecraft:oak_boat 0 -59 -3 {Tags:[\"boat_training_test\"]}");
@@ -124,12 +127,78 @@ public final class TrainingClientTest implements FabricClientGameTest {
             clickTab(context, 3);
             context.waitTicks(2);
             context.takeScreenshot("training-settings");
+            selectLanguage(context, "uk_ua");
+            context.getInput().resizeWindow(1280, 800);
+            context.runOnClient(client -> {
+                if (!Texts.tr("tab.training").equals("Тренування")
+                        || !Texts.unit(mod.settings()).equals(mod.settings().kmh ? "км/год" : "м/с"))
+                    throw new AssertionError("Ukrainian resources did not load");
+                if (!Texts.diagnostic("Lap invalidated: gate crossed backwards").contains("зворотному"))
+                    throw new AssertionError("Reverse crossing status was not translated");
+                int savedLaps = mod.laps().size();
+                Gate start = mod.selected.start();
+                Vec before = new Vec(start.center().x() - start.nx(), start.center().y(), start.center().z() - start.nz());
+                Vec after = new Vec(start.center().x() + start.nx(), start.center().y(), start.center().z() + start.nz());
+                mod.race.abort("Retry");
+                mod.race.frame(probe(0, before)); mod.race.frame(probe(0.5, after)); mod.race.frame(probe(1, before));
+                if (mod.race.state() != RaceEngine.State.ARMED || mod.race.startedAttempt()
+                        || mod.checkpointFlash() != null || !mod.status.equals(RaceEngine.BACKWARDS_MESSAGE)
+                        || mod.laps().size() != savedLaps)
+                    throw new AssertionError("Backwards crossing did not cancel the client attempt cleanly");
+                client.gui.setScreen(new TrainingScreen(mod));
+            });
+            context.waitTicks(5);
+            context.takeScreenshot("ukrainian-training");
+            clickTab(context, 2);
+            context.waitTicks(15);
+            context.takeScreenshot("ukrainian-analysis");
+            pressButton(context, "Відкрити графіки");
+            context.waitTicks(15);
+            context.takeScreenshot("ukrainian-map");
+            pressButton(context, "Швидкість");
+            context.waitTicks(10);
+            context.takeScreenshot("ukrainian-speed");
+            context.runOnClient(client -> client.gui.screen().onClose());
+            clickTab(context, 1);
+            context.waitTicks(3);
+            context.takeScreenshot("ukrainian-editor");
+            context.getInput().resizeWindow(640, 480);
+            context.waitTicks(3);
+            context.takeScreenshot("ukrainian-compact-editor");
+            clickTab(context, 4);
+            context.waitTicks(3);
+            context.takeScreenshot("ukrainian-guide");
+            context.runOnClient(client -> client.gui.screen().mouseScrolled(100, 100, 0, -100));
+            context.waitTicks(3);
+            context.takeScreenshot("ukrainian-guide-bottom");
+            clickTab(context, 3);
+            context.waitTicks(3);
+            context.takeScreenshot("ukrainian-settings");
+            selectLanguage(context, "en_us");
             context.runOnClient(client -> {
                 mod.draft = null;
                 client.gui.setScreen(null);
                 if (ChartTexture.FAILURES.get() != 0) throw new AssertionError("A chart raster failed to upload");
             });
         }
+    }
+    private static Sample probe(double time, Vec position) {
+        return new Sample(time, position, 2, 0, 0, 0, false, false, false, false, false);
+    }
+    private static void selectLanguage(ClientGameTestContext context, String code) {
+        var reload = new java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Void>>();
+        context.runOnClient(client -> {
+            if (client.getLanguageManager().getSelected().equals(code)) {
+                reload.set(java.util.concurrent.CompletableFuture.completedFuture(null));
+                return;
+            }
+            client.options.languageCode = code;
+            client.getLanguageManager().setSelected(code);
+            reload.set(client.reloadResourcePacks());
+        });
+        context.waitFor(client -> reload.get().isDone(), 400);
+        reload.get().join();
+        context.waitFor(client -> client.gui.overlay() == null, 400);
     }
     private static void pressButton(ClientGameTestContext context, String label) {
         context.runOnClient(client -> {

@@ -33,4 +33,19 @@ class GateTest {
         assertThrows(IllegalArgumentException.class, () -> new Gate(new Vec(0, 0, 0), Double.NaN, 4, 4));
         assertThrows(IllegalArgumentException.class, () -> new Gate(new Vec(0, 0, 0), 0, -1, 4));
     }
+    @Test void reverseCrossingUsesFinitePlaneAndExactFraction() {
+        Gate gate = Fixtures.gate(0);
+        assertEquals(0.25, gate.reverseCrossing(new Vec(0, 0, 1), new Vec(0, 0, -3)), 1e-9);
+        assertTrue(Double.isNaN(gate.reverseCrossing(new Vec(3, 0, 1), new Vec(3, 0, -1))));
+        assertTrue(Double.isNaN(gate.reverseCrossing(new Vec(0, 3, 1), new Vec(0, 3, -1))));
+        assertTrue(Double.isNaN(gate.reverseCrossing(new Vec(0, 0, -1), new Vec(0, 0, 1))));
+        Gate rotated = new Gate(new Vec(0, 0, 0), -90, 4, 4);
+        assertEquals(0.5, rotated.reverseCrossing(new Vec(1, 0, 0), new Vec(-1, 0, 0)), 1e-9);
+    }
+    @Test void leavingPlaneBackwardsIsDetectedOnlyOnce() {
+        Gate gate = Fixtures.gate(0);
+        assertEquals(0, gate.reverseCrossing(new Vec(0, 0, 0), new Vec(0, 0, -1)));
+        assertTrue(Double.isNaN(gate.reverseCrossing(new Vec(0, 0, 1), new Vec(0, 0, 0))));
+        assertTrue(Double.isNaN(gate.reverseCrossing(new Vec(0, 0, -1), new Vec(0, 0, -2))));
+    }
 }

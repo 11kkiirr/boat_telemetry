@@ -1,5 +1,7 @@
 package dev.boattrainer.client;
 
+import static dev.boattrainer.client.Texts.tr;
+
 import dev.boattrainer.core.*;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElement;
 import net.minecraft.client.DeltaTracker;
@@ -15,9 +17,11 @@ public final class TrainingHud implements HudElement {
         if (!mod.settings().hud || client.player == null || client.gui.screen() != null) return;
         var font = client.font;
         if (mod.draft != null) {
-            g.fill(8, 8, 222, 37, 0xCB0B1420);
-            g.text(font, "TRACK EDITOR / " + mod.draft.sectors.size() + " sector gates", 16, 14, 0xFFFFC76A);
-            g.text(font, "K place gate / B editor", 16, 26, 0xFFA5B8CB);
+            String title = tr("hud.editor", mod.draft.sectors.size());
+            String keys = tr("hud.editor_keys");
+            g.fill(8, 8, 24 + Math.max(font.width(title), font.width(keys)), 37, 0xCB0B1420);
+            g.text(font, title, 16, 14, 0xFFFFC76A);
+            g.text(font, keys, 16, 26, 0xFFA5B8CB);
             return;
         }
         if (!mod.race.startedAttempt()) return;
@@ -30,7 +34,7 @@ public final class TrainingHud implements HudElement {
         g.fill(x + 1, y, x + width - 1, y + height, 0xCE0B1420);
         g.fill(x, y + 1, x + width, y + height - 1, 0xCE0B1420);
         g.fill(x + 9, y + height - 2, x + width - 9, y + height - 1, flash == null ? 0x80437889 : color);
-        String value = delta == null ? "--.---" : Formats.delta(delta) + " s";
+        String value = delta == null ? "--.---" : Formats.delta(delta) + " " + tr("unit.seconds");
         if (flash != null) {
             g.pose().pushMatrix();
             g.pose().translate(x + width / 2f, y + 8);

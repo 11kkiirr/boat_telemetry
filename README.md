@@ -21,9 +21,13 @@ Requirements:
 | Fabric Loader | **0.19.3 or newer** |
 | Fabric API | **0.165.2+26.3**, or a newer build for Minecraft 26.3 |
 
-Copy `boat-telemetry-0.2.0.jar` and Fabric API into the Minecraft instance's `mods` directory. Use the regular mod jar, not the `-sources.jar`. No server mod is required. Boat movement and blocks are unchanged.
+Copy `boat-telemetry-0.2.1.jar` and Fabric API into the Minecraft instance's `mods` directory. Use the regular mod jar, not the `-sources.jar`. No server mod is required. Boat movement and blocks are unchanged.
 
 The loader requirement has an inclusive lower bound and no pinned latest version. The minimum follows Fabric API's declared requirement; Minecraft compatibility is deliberately restricted to 26.3.
+
+## Language
+
+English and Ukrainian are supported. Select **Ukrainian** in Minecraft’s **Options → Language** menu; the dashboard, editor, world labels, HUD units, key bindings and status messages follow the game language. Other languages fall back to English. Track names, saved data and CSV column names remain unchanged. See the [Ukrainian dashboard](docs/screenshots/ukrainian-training.png) and [compact editor](docs/screenshots/ukrainian-compact-editor.png).
 
 ## First course
 
@@ -49,7 +53,7 @@ The race HUD stays hidden until you cross the start. A compact panel centered ab
 - **Racing line:** a joined ribbon shows the session best trajectory, falling back to the archived best until a session reference exists. Its color shifts from mint on straights through amber to coral on sharp bends, using the recorded path's geometric curvature. The optional purple ghost is an outlined marker at the session best's position at your elapsed time. World guides use native gizmos rather than particles.
 - **New session:** clears session timing records while preserving saved recordings. Rejoining or changing world/dimension also starts a new session.
 
-Timing starts only while you are the boat's controlling passenger. Leaving the boat, death, changing boats/worlds, missed or out-of-order forward sector crossings, a long capture gap, or a large position correction invalidates an active attempt. **R** aborts and re-arms timing; it does not move you or your boat. The track editor suspends race capture.
+Timing starts only while you are the boat's controlling passenger. Leaving the boat, death, changing boats/worlds, missed or out-of-order forward sector crossings, crossing any course gate backwards, a long capture gap, or a large position correction invalidates an active attempt. **R** aborts and re-arms timing; it does not move you or your boat. The track editor suspends race capture. A backwards crossing shows a brief cancellation message, discards the active attempt and re-arms the start; it never saves an invalid lap or changes existing records. Direction checks use the gate’s finite width and height, so returning outside a gate does not cancel the attempt. Reversing away after touching a gate plane also counts as a backwards crossing.
 
 Single-player pause freezes capture time. Multiplayer menus do not pause the world or timer. Timing uses a monotonic clock with interpolated gate crossings between client ticks; normal telemetry sampling is approximately 20 Hz. Millisecond display precision does not imply millisecond measurement accuracy.
 
@@ -114,7 +118,7 @@ Install JDK 25 and set `JAVA_HOME` to it:
 ./gradlew build
 ```
 
-The installable jar is written to `build/libs/boat-telemetry-0.2.0.jar`. On Windows use `gradlew.bat`. The checked-in wrapper downloads Gradle 9.6.0. Dependencies and toolchain versions are pinned in `gradle.properties` and `build.gradle`.
+The installable jar is written to `build/libs/boat-telemetry-0.2.1.jar`. On Windows use `gradlew.bat`. The checked-in wrapper downloads Gradle 9.6.0. Dependencies and toolchain versions are pinned in `gradle.properties` and `build.gradle`.
 
 ```sh
 ./gradlew test                 # Timing, geometry, telemetry, persistence and export tests

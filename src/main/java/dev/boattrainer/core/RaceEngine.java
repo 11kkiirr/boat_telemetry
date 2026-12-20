@@ -8,12 +8,13 @@ import java.util.function.Consumer;
 
 /** Pure timing state machine. Frames carry a monotonic, pause-adjusted time in seconds. */
 public final class RaceEngine {
+    public static final String BACKWARDS_MESSAGE = "Lap invalidated: gate crossed backwards";
     public enum State { IDLE, ARMED, RUNNING }
     public enum NoticeKind { MESSAGE, SECTOR, LAP }
     public record Notice(String text, Double delta, boolean record, NoticeKind kind) {
         public Notice(String text, Double delta, boolean record) { this(text, delta, record, NoticeKind.MESSAGE); }
     }
-    private record Crossing(int gate, double fraction) { }
+    private record Crossing(int gate, double fraction, boolean reverse) { }
     private State state = State.IDLE;
     private Track track;
     private Sample previous;
@@ -81,6 +82,13 @@ public final class RaceEngine {
         if (!track.circuit()) addCrossing(crossings, track.sectors().size(), track.finish(), frame);
         crossings.sort(Comparator.comparingDouble(Crossing::fraction));
         for (Crossing crossing : crossings) {
+            if (crossing.reverse()) {
+                if (state == State.RUNNING) {
+                    invalidate(BACKWARDS_MESSAGE);
+                    break; // Do not restart at another gate later in the same frame.
+                }
+                continue;
+            }
             double time = previous.time() + dt * crossing.fraction();
             Sample hit = previous.interpolate(frame, crossing.fraction(), time);
             if (state == State.ARMED) {
@@ -136,7 +144,9 @@ public final class RaceEngine {
     }
     private void addCrossing(List<Crossing> crossings, int index, Gate gate, Sample frame) {
         double fraction = gate.crossing(previous.position(), frame.position());
-        if (Double.isFinite(fraction)) crossings.add(new Crossing(index, fraction));
+        if (Double.isFinite(fraction)) crossings.add(new Crossing(index, fraction, false));
+        double reverse = gate.reverseCrossing(previous.position(), frame.position());
+        if (Double.isFinite(reverse)) crossings.add(new Crossing(index, reverse, true));
     }
     private void begin(double time, Sample hit) {
         startedAttempt = true;

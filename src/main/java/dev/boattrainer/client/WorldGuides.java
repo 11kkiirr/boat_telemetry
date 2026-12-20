@@ -1,5 +1,7 @@
 package dev.boattrainer.client;
 
+import static dev.boattrainer.client.Texts.tr;
+
 import dev.boattrainer.core.*;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -34,7 +36,7 @@ public final class WorldGuides {
                     boolean start = gate == mod.draft.start, finish = mod.draft.sprint && gate == mod.draft.finish;
                     int index = start ? 0 : finish ? mod.draft.sectors.size() + 1 : mod.draft.sectors.indexOf(gate) + 1;
                     int color = start ? 0xFF63E6B4 : finish ? 0xFFCAAEFF : 0xFFFFC76A;
-                    drawGate(gate, start ? "START" : finish ? "FINISH" : "SECTOR " + index, color, index == mod.draft.selectedGate);
+                    drawGate(gate, start ? tr("gizmo.start") : finish ? tr("gizmo.finish") : tr("gizmo.sector", index), color, index == mod.draft.selectedGate);
                     lastGates++;
                 }
             }

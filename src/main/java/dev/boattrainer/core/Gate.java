@@ -13,8 +13,15 @@ public record Gate(Vec center, double yaw, double width, double height) {
 
     /** Returns the exact crossing fraction in [0, 1], or NaN when no forward crossing occurred. */
     public double crossing(Vec from, Vec to) {
+        return crossing(from, to, false);
+    }
+    /** Reverse crossings include leaving the plane backwards after touching it on a forward tick. */
+    public double reverseCrossing(Vec from, Vec to) {
+        return crossing(from, to, true);
+    }
+    private double crossing(Vec from, Vec to, boolean reverse) {
         double a = side(from), b = side(to);
-        if (!(a < 0 && b >= 0)) return Double.NaN;
+        if (!(reverse ? a >= 0 && b < 0 : a < 0 && b >= 0)) return Double.NaN;
         double t = -a / (b - a);
         Vec hit = from.lerp(to, t);
         double lateral = (hit.x() - center.x()) * nz() - (hit.z() - center.z()) * nx();

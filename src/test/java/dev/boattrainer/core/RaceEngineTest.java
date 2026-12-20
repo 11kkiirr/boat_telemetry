@@ -192,4 +192,76 @@ class RaceEngineTest {
         assertEquals(2, sectors.size());
         assertTrue(sectors.stream().allMatch(n -> n.delta() == null && !n.record()));
     }
+    private void assertReverseAbort() {
+        assertEquals(RaceEngine.State.ARMED, race.state());
+        assertFalse(race.startedAttempt());
+        assertEquals(0, race.elapsed());
+        assertTrue(race.currentSplits().isEmpty());
+        assertNull(race.match());
+        assertEquals("Lap invalidated: gate crossed backwards", notices.getLast().text());
+        assertEquals(RaceEngine.NoticeKind.MESSAGE, notices.getLast().kind());
+    }
+    @Test void reversingThroughPassedSectorDiscardsAttemptAndKeepsRecords() {
+        race.newSession(sprint()); sprintRun(0, 1);
+        Lap saved = race.best(); double optimal = race.optimal();
+        race.abort("Retry");
+        race.frame(frame(10, 0, -1)); race.frame(frame(11, 0, 1)); race.frame(frame(12, 0, 6));
+        race.frame(frame(13, 0, 4));
+        assertReverseAbort();
+        assertSame(saved, race.best()); assertSame(saved, race.last());
+        assertEquals(optimal, race.optimal());
+        assertEquals(1, race.completed()); assertEquals(1, laps.size());
+        race.abort("Retry"); sprintRun(20, 0.5);
+        assertEquals(2, laps.size());
+    }
+    @Test void reverseFinishInvalidatesBeforeExpectedSectors() {
+        race.newSession(sprint());
+        race.frame(frame(0, 0, -1)); race.frame(frame(1, 0, 1));
+        race.frame(frame(2, 8, 11)); race.frame(frame(3, 0, 11)); race.frame(frame(4, 0, 9));
+        assertReverseAbort(); assertTrue(laps.isEmpty());
+    }
+    @Test void reverseUnvisitedSectorAlsoInvalidates() {
+        race.newSession(sprint());
+        race.frame(frame(0, 0, -1)); race.frame(frame(1, 0, 1));
+        race.frame(frame(2, 8, 7)); race.frame(frame(3, 0, 7)); race.frame(frame(4, 0, 4));
+        assertReverseAbort(); assertTrue(laps.isEmpty());
+    }
+    @Test void reverseCircuitFinishDiscardsRatherThanStartingAnotherLap() {
+        Track track = sprint();
+        race.newSession(new Track(track.id(), track.name(), track.world(), track.dimension(), 1,
+                gate(0), List.of(gate(5)), null));
+        race.frame(frame(0, 0, -1)); race.frame(frame(1, 0, 1)); race.frame(frame(2, 0, -1));
+        assertReverseAbort(); assertTrue(laps.isEmpty());
+    }
+    @Test void reverseStartNeverStartsAnArmedAttempt() {
+        race.newSession(sprint());
+        race.frame(frame(0, 0, 1)); race.frame(frame(1, 0, -1));
+        assertEquals(RaceEngine.State.ARMED, race.state()); assertFalse(race.startedAttempt());
+        assertTrue(notices.isEmpty()); assertTrue(laps.isEmpty());
+        race.frame(frame(2, 0, 1));
+        assertEquals(RaceEngine.State.RUNNING, race.state());
+    }
+    @Test void turningBackImmediatelyOnSectorPlaneInvalidates() {
+        race.newSession(sprint());
+        race.frame(frame(0, 0, -1)); race.frame(frame(1, 0, 1)); race.frame(frame(2, 0, 5));
+        race.frame(frame(3, 0, 4));
+        assertReverseAbort(); assertTrue(laps.isEmpty());
+    }
+    @Test void reverseOutsideGateBoundsDoesNotInvalidate() {
+        race.newSession(sprint());
+        race.frame(frame(0, 0, -1)); race.frame(frame(1, 0, 1)); race.frame(frame(2, 0, 6));
+        race.frame(frame(3, 8, 6)); race.frame(frame(4, 8, 4));
+        assertEquals(RaceEngine.State.RUNNING, race.state());
+        race.frame(frame(5, 8, 6)); race.frame(frame(6, 0, 6)); race.frame(frame(7, 0, 11));
+        assertEquals(1, laps.size());
+    }
+    @Test void reverseAbortStopsLaterForwardCrossingsInSameFrame() {
+        Track track = sprint();
+        race.newSession(new Track(track.id(), track.name(), track.world(), track.dimension(), 1,
+                new Gate(new Vec(0, 0, 0), 180, 4, 4), List.of(gate(5)), gate(10)));
+        race.frame(frame(0, 0, 2)); race.frame(frame(1, 0, -1));
+        race.frame(frame(2, 8, -1)); race.frame(frame(3, 8, 6)); race.frame(frame(4, 0, 6));
+        race.frame(frame(5, 0, -1));
+        assertReverseAbort(); assertTrue(laps.isEmpty());
+    }
 }

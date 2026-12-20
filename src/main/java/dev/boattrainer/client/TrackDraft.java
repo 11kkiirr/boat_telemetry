@@ -1,5 +1,7 @@
 package dev.boattrainer.client;
 
+import static dev.boattrainer.client.Texts.tr;
+
 import dev.boattrainer.core.Gate;
 import dev.boattrainer.core.Track;
 import java.util.ArrayList;
@@ -8,7 +10,7 @@ import java.util.UUID;
 
 public final class TrackDraft {
     public String id = UUID.randomUUID().toString();
-    public String name = "My ice circuit";
+    public String name = tr("track.default");
     public String world;
     public String dimension;
     public int revision = 1;
