@@ -178,7 +178,7 @@ The installable jar is written to `build/libs/boat-telemetry-0.3.1.jar`. On Wind
 
 Client game tests use a separate mod/source set and an isolated world under `build/run/clientGameTest`. Their generated recordings and screenshots are excluded from Git. They are not bundled in the release jar.
 
-GitHub Actions builds and tests every push to `main` and every pull request. To publish a release, update `mod_version` and the installation instructions, add `docs/releases/v<version>.md`, and push a matching `v<version>` tag. The release workflow checks the version, builds and tests the mod, and publishes the regular JAR, sources JAR, and SHA-256 checksums. Client game tests require a display and GPU and are run separately.
+GitHub Actions builds and tests every push to `main` and every pull request. To publish a release, update `mod_version` and the installation instructions, add `docs/releases/v<version>.md`, and push a matching `v<version>` tag. The release workflow checks the version, builds and tests the mod, and publishes only the installable JAR. GitHub also provides source archives as ZIP and TAR.GZ. Client game tests require a display and GPU and are run separately.
 
 See [validation results](docs/VALIDATION.md) for the tested environment and scope.
 

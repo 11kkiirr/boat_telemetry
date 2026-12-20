@@ -1,0 +1,22 @@
+name: Clean release assets
+
+on:
+  push:
+    branches: [main]
+    paths: ['.github/workflows/cleanup-release.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Keep only the installable JAR
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete-asset v0.3.1 boat-telemetry-0.3.1-sources.jar --yes
+          gh release delete-asset v0.3.1 SHA256SUMS.txt --yes
+          gh release edit v0.3.1 --notes-file docs/releases/v0.3.1.md
