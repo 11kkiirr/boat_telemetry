@@ -58,9 +58,9 @@ public final class TrainingClientTest implements FabricClientGameTest {
             context.waitFor(client -> mod.storageReady(), 400);
             context.runOnClient(client -> {
                 if (!physicalRecord.get().equals(mod.race.best()) || mod.race.lapCount() != 1
-                        || !mod.dataDirectory().equals(StoragePaths.singlePlayer(client.getSingleplayerServer()
+                        || !mod.dataDirectory().equals(StoragePaths.singlePlayer(FabricLoader.getInstance().getGameDir(), client.getSingleplayerServer()
                                 .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT))))
-                    throw new AssertionError("Physical lap record was not restored from the world's own folder");
+                    throw new AssertionError("Physical lap record was not restored from the mod's scoped saves folder");
             });
             world.getServer().runCommand("ride @p dismount");
             context.runOnClient(client -> {
@@ -222,7 +222,8 @@ public final class TrainingClientTest implements FabricClientGameTest {
                     gate(0, 256, 0), List.of(gate(0, 264, 0)), gate(0, 272, 0));
             course.set(track);
             var legacy = json.toJsonTree(track).getAsJsonObject();
-            legacy.addProperty("world", "local:" + mod.dataDirectory().getParent().getFileName());
+            legacy.addProperty("world", "local:" + client.getSingleplayerServer()
+                    .getWorldPath(net.minecraft.world.level.storage.LevelResource.ROOT).toAbsolutePath().normalize().getFileName());
             var courses = new com.google.gson.JsonArray(); courses.add(legacy);
             var file = new com.google.gson.JsonObject(); file.addProperty("schemaVersion", 1); file.add("tracks", courses);
             original.set(json.toJson(file));

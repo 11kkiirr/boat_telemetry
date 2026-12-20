@@ -17,6 +17,16 @@ final class StorageFiles {
     static void write(Path path, String content) throws IOException { write(path, content, true); }
     /** Migration publishes complete files without replacing anything the player already has. */
     static void writeNew(Path path, String content) throws IOException { write(path, content, false); }
+    static void copyNew(Path source, Path destination) throws IOException {
+        if (Files.exists(destination)) return;
+        Files.createDirectories(destination.getParent());
+        Path temp = destination.resolveSibling(destination.getFileName() + "." + UUID.randomUUID() + ".tmp");
+        try {
+            Files.copy(source, temp);
+            try { Files.move(temp, destination); }
+            catch (FileAlreadyExistsException ignored) { }
+        } finally { Files.deleteIfExists(temp); }
+    }
     static void replace(Path temp, Path path) throws IOException {
         try { Files.move(temp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING); }
         catch (AtomicMoveNotSupportedException e) { Files.move(temp, path, StandardCopyOption.REPLACE_EXISTING); }

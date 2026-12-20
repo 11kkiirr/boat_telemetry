@@ -17,11 +17,12 @@ public final class LibraryLoader implements AutoCloseable {
     private final Set<TelemetryStore> owned = ConcurrentHashMap.newKeySet();
     private final Consumer<String> error;
     public LibraryLoader(Consumer<String> error) { this.error = error; }
-    public CompletableFuture<TelemetryStore> open(Path legacyRoot, Path root, String legacyWorld, Consumer<String> report) {
+    public CompletableFuture<TelemetryStore> open(Path legacyRoot, Path previousRoot, Path root, String legacyWorld, Consumer<String> report) {
         return CompletableFuture.supplyAsync(() -> {
             TelemetryStore store = new TelemetryStore(root, report);
             owned.add(store);
             try {
+                LibraryRelocation.migrate(previousRoot, root, legacyRoot.resolve("backups"), report);
                 LegacyMigration.migrate(legacyRoot, root, legacyWorld, report);
                 store.load();
                 return store;

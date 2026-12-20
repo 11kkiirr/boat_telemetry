@@ -40,7 +40,7 @@ public final class BoatTelemetryClient implements ClientModInitializer {
     public double speed;
     private SettingsStore preferences;
     private LibraryLoader libraries;
-    private Path gameDirectory, scopeRoot;
+    private Path gameDirectory, scopeRoot, previousRoot;
     private String context = "", legacyWorld = "", preferredTrack;
     private CompletableFuture<TelemetryStore> loading;
     private AtomicReference<String> loadWarning;
@@ -150,17 +150,19 @@ public final class BoatTelemetryClient implements ClientModInitializer {
             }
             return;
         }
-        Path root;
+        Path root, previous;
         String oldIdentity;
         if (client.getSingleplayerServer() != null) {
             Path world = client.getSingleplayerServer().getWorldPath(LevelResource.ROOT).toAbsolutePath().normalize();
-            root = StoragePaths.singlePlayer(world);
+            root = StoragePaths.singlePlayer(gameDirectory, world);
+            previous = StoragePaths.previousSinglePlayer(world);
             oldIdentity = "local:" + world.getFileName();
         } else if (client.getCurrentServer() != null) {
             root = StoragePaths.server(gameDirectory, client.getCurrentServer().ip);
+            previous = StoragePaths.previousServer(gameDirectory, client.getCurrentServer().ip);
             oldIdentity = "server:" + client.getCurrentServer().ip.toLowerCase(Locale.ROOT);
         } else return;
-        if (!root.equals(scopeRoot)) openStorage(root, oldIdentity);
+        if (!root.equals(scopeRoot)) openStorage(root, previous, oldIdentity);
         if (!context.equals(dimension())) {
             context = dimension(); boatId = null; draft = null;
             select(store == null ? null : tracks().stream().filter(this::matches).findFirst().orElse(null));
@@ -186,17 +188,17 @@ public final class BoatTelemetryClient implements ClientModInitializer {
             loading.thenAccept(libraries::release); loading = null;
         }
     }
-    private void openStorage(Path root, String oldIdentity) {
+    private void openStorage(Path root, Path previous, String oldIdentity) {
         if (selected != null) preferredTrack = selected.id();
         retireStorage();
-        scopeRoot = root; legacyWorld = oldIdentity;
+        scopeRoot = root; previousRoot = previous; legacyWorld = oldIdentity;
         selected = null; draft = null; boatId = null;
         race.selectTrack(null, null, null, 0); checkpointFlash = null; improvementSound = false;
         status = "Loading courses and records";
         loadWarning = new AtomicReference<>();
         var warning = loadWarning;
         long generation = scopeGeneration;
-        loading = libraries.open(gameDirectory.resolve("boat-telemetry"), root, oldIdentity, message -> {
+        loading = libraries.open(gameDirectory.resolve("boat-telemetry"), previous, root, oldIdentity, message -> {
             LOGGER.error(message); warning.set(message);
             if (generation == scopeGeneration) status = message;
         });
@@ -204,7 +206,7 @@ public final class BoatTelemetryClient implements ClientModInitializer {
     }
     public void reloadStorage() {
         if (draft != null) { status = "Save or discard the draft before reloading files"; return; }
-        if (scopeRoot != null && loading == null) openStorage(scopeRoot, legacyWorld);
+        if (scopeRoot != null && loading == null) openStorage(scopeRoot, previousRoot, legacyWorld);
     }
     private void refreshScreen() {
         var client = Minecraft.getInstance();

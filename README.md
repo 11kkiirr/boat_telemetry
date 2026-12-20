@@ -21,7 +21,7 @@ Requirements:
 | Fabric Loader | **0.19.3 or newer** |
 | Fabric API | **0.165.2+26.3**, or a newer build for Minecraft 26.3 |
 
-Copy `boat-telemetry-0.3.0.jar` and Fabric API into the Minecraft instance's `mods` directory. Use the regular mod jar, not the `-sources.jar`. No server mod is required. Boat movement and blocks are unchanged.
+Copy `boat-telemetry-0.3.1.jar` and Fabric API into the Minecraft instance's `mods` directory. Use the regular mod jar, not the `-sources.jar`. No server mod is required. Boat movement and blocks are unchanged.
 
 The loader requirement has an inclusive lower bound and no pinned latest version. The minimum follows Fabric API's declared requirement; Minecraft compatibility is deliberately restricted to 26.3.
 
@@ -95,17 +95,17 @@ All bindings can be changed in **Options → Controls → Key Binds → Boat Tel
 
 Each world/server has a separate portable library. Personal display preferences stay in the instance's global `boat-telemetry/settings.json` and are not included in shared courses.
 
-Single-player uses the actual world save directory, including custom save locations:
+All course and lap libraries live under `.minecraft/boat-telemetry/saves/`. Single-player libraries use the world folder name:
 
 ```text
-.minecraft/saves/<world>/boat-telemetry/
+.minecraft/boat-telemetry/saves/worlds/<world>/
 ```
 
 Multiplayer uses the server address:
 
 ```text
-.minecraft/saves/servers/play.example.org/boat-telemetry/
-.minecraft/saves/servers/play.example.org%3A25566/boat-telemetry/
+.minecraft/boat-telemetry/saves/servers/play.example.org/
+.minecraft/boat-telemetry/saves/servers/play.example.org%3A25566/
 ```
 
 The default port 25565 and hostname case are normalized. Non-default ports, IPv6 and unusual characters use filesystem-safe encoding compatible with Windows. Different server addresses/ports have separate libraries. **Settings → Open data folder** opens the active directory directly.
@@ -113,17 +113,18 @@ The default port 25565 and hostname case are normalized. Non-default ports, IPv6
 Each library contains:
 
 ```text
-boat-telemetry/
+<world-or-server-library>/
   tracks/<track-uuid>.json
   laps/<track-uuid>-r<revision>/<timestamp>-<lap-uuid>.json
   bests/<track-uuid>-r<revision>.json
   exports/<lap-uuid>.csv
-  .legacy-imported
+  .legacy-imported           # Created when importing 0.1.x/0.2.x data
+  .storage-root-migrated     # Created when relocating 0.3.0 data
 ```
 
 Course files use storage format 2 and contain no world name, server address or player-specific path. Their dimension remains part of the course because gate coordinates belong to that dimension. Lap files keep format 1 and refer to the course ID/revision.
 
-To share courses, copy `tracks/` or individual course JSON files into the receiving world/server's `boat-telemetry/tracks/` directory. Keep their UUID filenames. Copy the entire `boat-telemetry/` directory to include lap history and records. Join the destination world/server and press **Reload files** on the Training tab to load copied data. Copying only courses gives the recipient a course without the donor's lap records; copying laps and bests includes those records.
+To share courses, copy `tracks/` or individual course JSON files into the receiving library's `tracks/` directory under `boat-telemetry/saves/`. Keep their UUID filenames. Copy the entire world/server library directory to include lap history and records. Join the destination world/server and press **Reload files** on the Training tab to load copied data. Copying only courses gives the recipient a course without the donor's lap records; copying laps and bests includes those records.
 
 The library indexes every valid recording in the background, so even an imported record older than the latest 100 laps becomes the correct reference. The viewer keeps the latest **100 recordings in this folder**, plus each layout's record and latest lap. Duplicate copies of a lap and its record cache are counted once. Each lap is limited to 30 minutes / 36,000 samples. Aborted attempts are discarded; there is no automatic disk pruning.
 
@@ -132,6 +133,8 @@ Writes run on dedicated threads and replace files atomically where supported. Ea
 CSV columns are `time_s`, `x_m`, `y_m`, `z_m`, `speed_mps`, `speed_kmh`, `yaw_deg`, `drift_deg`, `yaw_rate_deg_s`, `left`, `right`, `forward`, `backward`, `collision`, and `sector`. Decimal formatting always uses a period.
 
 ## Automatic migration and backups
+
+Version 0.3.1 automatically relocates 0.3.0 libraries from `<world-save>/boat-telemetry/` and `.minecraft/saves/servers/<address>/boat-telemetry/` into the corresponding folders under `.minecraft/boat-telemetry/saves/`. Before copying, it publishes a complete snapshot under `.minecraft/boat-telemetry/backups/before-0.3.1-<UTC timestamp>-<id>/`. This backup includes courses, lap history, record caches, exports and any legacy import receipt. Originals remain untouched; subsequent recordings are written only to the new location. A `.storage-root-migrated` receipt records the source and backup paths after a successful transfer. Existing destination files are preserved, and best-only archives are recovered even if a record cache already exists at the destination. A failed backup or copy prevents the replacement library from opening; **Reload files** retries safely.
 
 On the first visit after upgrading from 0.1.x or 0.2.x, the mod automatically imports matching courses and all their recordings from the old global `.minecraft/boat-telemetry/` directory into the current world/server folder. Old per-file world bindings are removed. Existing destination courses and recordings are not overwritten; revisions stay separate and the fastest valid lap becomes the record.
 
@@ -159,7 +162,7 @@ Install JDK 25 and set `JAVA_HOME` to it:
 ./gradlew build
 ```
 
-The installable jar is written to `build/libs/boat-telemetry-0.3.0.jar`. On Windows use `gradlew.bat`. The checked-in wrapper downloads Gradle 9.6.0. Dependencies and toolchain versions are pinned in `gradle.properties` and `build.gradle`.
+The installable jar is written to `build/libs/boat-telemetry-0.3.1.jar`. On Windows use `gradlew.bat`. The checked-in wrapper downloads Gradle 9.6.0. Dependencies and toolchain versions are pinned in `gradle.properties` and `build.gradle`.
 
 ```sh
 ./gradlew test                 # Timing, geometry, telemetry, persistence and export tests

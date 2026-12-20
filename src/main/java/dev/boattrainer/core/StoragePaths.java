@@ -10,8 +10,20 @@ import java.util.Locale;
 
 public final class StoragePaths {
     private StoragePaths() { }
-    public static Path singlePlayer(Path worldDirectory) { return worldDirectory.toAbsolutePath().normalize().resolve("boat-telemetry"); }
+    public static Path singlePlayer(Path gameDirectory, Path worldDirectory) {
+        return saves(gameDirectory).resolve("worlds").resolve(portableFolder(worldDirectory.toAbsolutePath().normalize().getFileName().toString()));
+    }
     public static Path server(Path gameDirectory, String address) {
+        return saves(gameDirectory).resolve("servers").resolve(serverFolder(address));
+    }
+    private static Path saves(Path gameDirectory) {
+        return gameDirectory.toAbsolutePath().normalize().resolve("boat-telemetry/saves");
+    }
+    /** Version 0.3.0 locations are read only as migration sources. */
+    public static Path previousSinglePlayer(Path worldDirectory) {
+        return worldDirectory.toAbsolutePath().normalize().resolve("boat-telemetry");
+    }
+    public static Path previousServer(Path gameDirectory, String address) {
         return gameDirectory.toAbsolutePath().normalize().resolve("saves/servers")
                 .resolve(serverFolder(address)).resolve("boat-telemetry");
     }
@@ -42,11 +54,13 @@ public final class StoragePaths {
     }
     /** Percent encoding is readable, injective for ordinary addresses, and safe on Windows as well as Unix. */
     public static String serverFolder(String address) {
-        String canonical = canonicalServerAddress(address);
+        return portableFolder(canonicalServerAddress(address));
+    }
+    private static String portableFolder(String canonical) {
         StringBuilder encoded = new StringBuilder();
         for (byte b : canonical.getBytes(StandardCharsets.UTF_8)) {
             int c = b & 255;
-            if (c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') encoded.append((char) c);
+            if (c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.') encoded.append((char) c);
             else encoded.append('%').append(HexFormat.of().withUpperCase().toHexDigits(b));
         }
         String folder = encoded.toString();
