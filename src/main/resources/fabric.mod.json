@@ -5,6 +5,11 @@
   "name": "Boat Telemetry",
   "description": "Ice boat time attack, sector timing, racing lines and local telemetry analysis.",
   "authors": ["Boat Telemetry contributors"],
+  "contact": {
+    "homepage": "https://github.com/11kkiirr/boat_telemetry",
+    "sources": "https://github.com/11kkiirr/boat_telemetry",
+    "issues": "https://github.com/11kkiirr/boat_telemetry/issues"
+  },
   "license": "MIT",
   "environment": "client",
   "entrypoints": { "client": ["dev.boattrainer.client.BoatTelemetryClient"] },

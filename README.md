@@ -2,6 +2,12 @@
 
 A client-side ice boat training mod for **Minecraft 26.3 / Fabric**. Build a course, chase your all-time record, and inspect your driving after the finish.
 
+[![Build](https://github.com/11kkiirr/boat_telemetry/actions/workflows/build.yml/badge.svg)](https://github.com/11kkiirr/boat_telemetry/actions/workflows/build.yml)
+[![Release](https://img.shields.io/github/v/release/11kkiirr/boat_telemetry)](https://github.com/11kkiirr/boat_telemetry/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+
+**[Download the latest release](https://github.com/11kkiirr/boat_telemetry/releases/latest)** · [Report a bug](https://github.com/11kkiirr/boat_telemetry/issues) · [Release notes](docs/releases/v0.3.1.md)
+
 ![Training dashboard](docs/screenshots/training-dashboard.png)
 
 ![Telemetry analysis](docs/screenshots/telemetry-analysis.png)
@@ -171,6 +177,8 @@ The installable jar is written to `build/libs/boat-telemetry-0.3.1.jar`. On Wind
 ```
 
 Client game tests use a separate mod/source set and an isolated world under `build/run/clientGameTest`. Their generated recordings and screenshots are excluded from Git. They are not bundled in the release jar.
+
+GitHub Actions builds and tests every push to `main` and every pull request. To publish a release, update `mod_version` and the installation instructions, add `docs/releases/v<version>.md`, and push a matching `v<version>` tag. The release workflow checks the version, builds and tests the mod, and publishes the regular JAR, sources JAR, and SHA-256 checksums. Client game tests require a display and GPU and are run separately.
 
 See [validation results](docs/VALIDATION.md) for the tested environment and scope.
 
